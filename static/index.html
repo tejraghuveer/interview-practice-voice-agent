@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interview Practice Voice Agent</title>
+<style>
+  :root{--bg:#0a0a0f;--card:#15151f;--ink:#f2f2f7;--mut:#9a9ab0;--acc:#7c3aed;--acc2:#22c55e;--warn:#f59e0b}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  .wrap{max-width:760px;margin:0 auto;padding:32px 18px 80px}
+  h1{font-size:30px;margin:0 0 6px} .sub{color:var(--mut);margin:0 0 24px}
+  .badge{display:inline-block;padding:3px 10px;border-radius:999px;background:#2a2a3d;
+    color:var(--warn);font-size:12px;font-weight:600;margin-bottom:14px}
+  .card{background:var(--card);border:1px solid #26263a;border-radius:16px;
+    padding:22px;margin-bottom:18px}
+  .q{font-size:22px;font-weight:650;line-height:1.35;min-height:60px}
+  button{background:var(--acc);color:#fff;border:0;border-radius:10px;
+    padding:12px 18px;font-size:15px;font-weight:600;cursor:pointer;margin:6px 6px 0 0}
+  button.ghost{background:#26263a} button.rec{background:#dc2626}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .timer{font-size:44px;font-weight:800;text-align:center;margin:8px 0}
+  .bar{height:8px;background:#26263a;border-radius:99px;overflow:hidden}
+  .bar>i{display:block;height:100%;width:100%;background:var(--acc2)}
+  .score{font-size:40px;font-weight:800;color:var(--acc2)}
+  .lbl{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.08em;margin:14px 0 4px}
+  ul{margin:4px 0;padding-left:20px} .mut{color:var(--mut)} .hidden{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <span class="badge hidden" id="mockBadge">MOCK MODE — add SARVAM_API_KEY in .env for real Sarvam calls</span>
+  <h1>🎙️ Interview Practice Voice Agent</h1>
+  <p class="sub">Sarvam asks. You answer in 30 seconds — Telenglish is fine.
+     Sarvam-105B coaches you and gives a corrected answer.</p>
+
+  <section class="card reveal">
+    <div class="lbl">Question</div>
+    <div class="q" id="question">Press “Play question” to start.</div>
+    <button id="playBtn">▶ Play question</button>
+    <button id="nextBtn" class="ghost">Next question →</button>
+  </section>
+
+  <section class="card reveal">
+    <div class="lbl">Your answer — 30 seconds, like a real interview</div>
+    <div class="timer" id="timer">30.0</div>
+    <div class="bar"><i id="barFill"></i></div>
+    <button id="recBtn" class="rec">● Record answer</button>
+    <label class="mut" style="display:block;margin-top:12px">No mic? Upload WAV/webm:
+      <input type="file" id="upload" accept="audio/*,.wav,.webm"></label>
+    <p class="mut" id="status"></p>
+  </section>
+
+  <section class="card reveal hidden" id="feedbackCard">
+    <div class="lbl">Transcript (Saaras codemix)</div>
+    <p id="transcript"></p>
+    <div class="lbl">Score</div><div class="score" id="score">–</div>
+    <div class="lbl">Clarity</div><p id="clarity"></p>
+    <div class="lbl">Missing points</div><ul id="missing"></ul>
+    <div class="lbl">Filler words</div><p id="fillers"></p>
+    <div class="lbl">Corrected 30-second answer</div><p id="corrected"></p>
+    <div class="lbl">Next question</div><p id="nextQ"></p>
+    <button id="useNextBtn">Practice this next question</button>
+  </section>
+</div>
+
+<script src="/static/gsap.min.js"></script>
+<script src="/static/ScrollTrigger.min.js"></script>
+<script src="/static/lenis.min.js"></script>
+<script>
+// GSAP + Lenis (Tej standing rule; Vanta skipped — demo speed)
+const lenis = new Lenis();
+lenis.on('scroll', ScrollTrigger.update);
+gsap.ticker.add(t => lenis.raf(t * 1000));
+gsap.ticker.lagSmoothing(0);
+gsap.registerPlugin(ScrollTrigger);
+gsap.from('.reveal', {y: 36, opacity: 0, stagger: .12, duration: .7, ease: 'power3.out'});
+
+let qIndex = 0, currentQuestion = '', nextQuestionText = '';
+const $ = id => document.getElementById(id);
+
+fetch('/api/health').then(r => r.json()).then(h => {
+  if (h.mock) $('mockBadge').classList.remove('hidden');
+}).catch(() => {});
+
+async function loadQuestion(index, text) {
+  const r = await fetch('/api/question', {method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({index, text: text || null})});
+  const d = await r.json();
+  currentQuestion = d.question; qIndex = d.index;
+  $('question').textContent = d.question;
+  gsap.from('#question', {y: 14, opacity: 0, duration: .45});
+  if (d.audio_base64) {
+    new Audio('data:audio/wav;base64,' + d.audio_base64).play();
+  } else if (window.speechSynthesis) { // mock fallback voice
+    speechSynthesis.speak(new SpeechSynthesisUtterance(d.question));
+  }
+}
+$('playBtn').onclick = () => loadQuestion(qIndex);
+$('nextBtn').onclick = () => loadQuestion(qIndex + 1);
+$('useNextBtn').onclick = () => { loadQuestion(qIndex + 1, nextQuestionText);
+  window.scrollTo({top: 0, behavior: 'smooth'}); };
+
+// 30-second timer + MediaRecorder (auto-stops at 30s = Saaras REST limit)
+let recorder = null, chunks = [], timerId = null;
+function startTimer() {
+  const t0 = performance.now();
+  timerId = setInterval(() => {
+    const left = Math.max(0, 30 - (performance.now() - t0) / 1000);
+    $('timer').textContent = left.toFixed(1);
+    $('barFill').style.width = (left / 30 * 100) + '%';
+    $('barFill').style.background = left < 6 ? '#dc2626' : '#22c55e';
+    if (left <= 0) stopRecording();
+  }, 50);
+}
+async function toggleRecord() {
+  if (recorder && recorder.state === 'recording') return stopRecording();
+  if (!currentQuestion) await loadQuestion(qIndex);
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    chunks = []; recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = e => chunks.push(e.data);
+    recorder.onstop = () => { stream.getTracks().forEach(t => t.stop());
+      submitAnswer(new Blob(chunks, {type: recorder.mimeType || 'audio/webm'}), 'answer.webm'); };
+    recorder.start(); startTimer();
+    $('recBtn').textContent = '■ Stop & get feedback';
+    $('status').textContent = 'Recording… answer now.';
+  } catch (e) {
+    $('status').textContent = 'Mic blocked — upload a WAV/webm below instead.';
+  }
+}
+function stopRecording() {
+  clearInterval(timerId);
+  if (recorder && recorder.state === 'recording') recorder.stop();
+  $('recBtn').textContent = '● Record answer';
+}
+$('recBtn').onclick = toggleRecord;
+$('upload').onchange = async e => {
+  if (!e.target.files[0]) return;
+  if (!currentQuestion) await loadQuestion(qIndex);
+  submitAnswer(e.target.files[0], e.target.files[0].name);
+};
+
+async function submitAnswer(blob, name) {
+  $('status').textContent = 'Saaras is listening, 105B is coaching…';
+  const fd = new FormData();
+  fd.append('question_text', currentQuestion);
+  fd.append('audio', blob, name);
+  try {
+    const r = await fetch('/api/answer', {method: 'POST', body: fd});
+    const d = await r.json(), f = d.feedback;
+    $('transcript').textContent = d.transcript;
+    $('score').textContent = f.score + ' / 10';
+    $('clarity').textContent = f.clarity;
+    $('missing').innerHTML = (f.missing_points || []).map(x => `<li>${x}</li>`).join('');
+    $('fillers').textContent = (f.filler_words || []).join(', ') || 'None — clean!';
+    $('corrected').textContent = f.corrected_answer;
+    $('nextQ').textContent = nextQuestionText = f.next_question || '';
+    $('feedbackCard').classList.remove('hidden');
+    gsap.from('#feedbackCard', {y: 30, opacity: 0, duration: .6, ease: 'power3.out'});
+    $('status').textContent = d.mock ? 'Mock feedback shown.' : 'Done.';
+  } catch (e) { $('status').textContent = 'Something failed — try again.'; }
+}
+loadQuestion(0).catch(() => {});
+</script>
+</body>
+</html>
