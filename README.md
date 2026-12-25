@@ -85,11 +85,24 @@ Sarvam key in the UI ("Use your own Sarvam API key").
 
 ## Deploy (live link)
 
-`Dockerfile`, `Procfile` and `render.yaml` are included; the server reads
-`PORT` from the environment. Recommended free route: Render free web
-service via the included Blueprint (no card on the free tier; it sleeps
-after ~15 minutes idle and takes about a minute to wake). Deploy with **no**
-`SARVAM_API_KEY` set so the public link runs demo + BYOK only.
+**Vercel (free Hobby, current route).** `api/index.py` exposes the FastAPI
+app as a Python serverless function and `vercel.json` rewrites every path
+to it, with `static/**` bundled via `includeFiles`. Import this repo in
+Vercel with framework preset **Other**, root directory = repo root, and
+**no environment variables** — with no `SARVAM_API_KEY` set, the public
+link runs labelled demo mode + visitor BYOK only, so the owner's key and
+credits are never exposed. Limits that matter here: request bodies cap at
+4.5 MB (a 30s 16 kHz mono WAV answer is ~1 MB, fine), Hobby functions run
+up to 300s on Fluid compute (this app caps itself at 60s in
+`vercel.json`), and there is no ffmpeg on Vercel — the browser converts
+recordings to WAV before upload, and a non-WAV upload degrades to the
+labelled mock fallback instead of crashing.
+
+Routes checked and rejected on 25 Dec 2026: Render demands a payment card
+($1 temporary authorization) even on its Free plan, and Hugging Face
+Docker Spaces require a paid PRO plan. `Dockerfile`, `Procfile` and
+`render.yaml` remain in the repo for self-hosting (server reads `PORT`
+from the environment).
 
 ## Honest status (Day 1, 25 Dec 2026)
 

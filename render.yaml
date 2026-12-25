@@ -1,4 +1,4 @@
-# Render free web service (no card on free tier; sleeps after ~15 min idle).
+# Render web service (NOTE: Render demands a payment card even on Free, checked 25 Dec 2026; live route is Vercel, see README).
 # Deploy: render.com -> New -> Blueprint -> pick this repo. No secrets needed:
 # the public link runs demo mode + visitor BYOK, so no API key is exposed.
 services:

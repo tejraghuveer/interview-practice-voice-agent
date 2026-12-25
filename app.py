@@ -96,7 +96,12 @@ def to_wav(blob, filename):
     ensures webm bytes are never mislabelled as .wav to Saaras."""
     name = (filename or "").lower()
     if blob[:4] == b"RIFF": return blob
-    if not shutil.which("ffmpeg"): raise RuntimeError("ffmpeg needed to decode non-WAV audio")
+    if not shutil.which("ffmpeg"):
+        # Serverless hosts (e.g. Vercel) have no ffmpeg. The browser already
+        # converts recordings to 16kHz mono WAV, so only non-WAV uploads
+        # (e.g. a raw webm file) land here; fail soft into the labelled
+        # mock fallback in /api/answer instead of crashing.
+        raise RuntimeError("non-WAV audio and ffmpeg unavailable on this host; record in the browser (auto-converts to WAV) or upload a WAV file")
     suffix = os.path.splitext(name)[1] or ".webm"
     with tempfile.TemporaryDirectory() as d:
         src, dst = os.path.join(d, "in" + suffix), os.path.join(d, "out.wav")

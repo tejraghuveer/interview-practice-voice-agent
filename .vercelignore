@@ -1,0 +1,10 @@
+.venv
+__pycache__
+SpeakPrep
+test_app.py
+Dockerfile
+Procfile
+render.yaml
+.env
+.env.*
+!.env.example
