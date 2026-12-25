@@ -1,0 +1,9 @@
+{
+  "name": "speakprep-day1",
+  "private": true,
+  "scripts": {
+    "postinstall": "node motion.cjs",
+    "test": "node test_ui.cjs"
+  },
+  "dependencies": {"gsap": "^3.13.0", "lenis": "^1.3.0"}
+}

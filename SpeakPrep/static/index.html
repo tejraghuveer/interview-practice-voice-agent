@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SpeakPrep · Practice studio</title>
+<link rel="stylesheet" href="/static/style.css"></head>
+<body>
+<header><nav><strong><i aria-hidden="true">❙▎❙</i>SpeakPrep</strong><span id="mode">Connecting…</span></nav></header>
+<main>
+<div class="heading"><h1>Practice studio</h1><select id="topic" aria-label="Question topic"><option>Project interview</option><option>HR interview</option><option>Python</option><option>Data structures</option></select></div>
+<section class="hero">
+<canvas id="art" width="800" height="520" aria-hidden="true"></canvas>
+<label id="number">QUESTION 01</label>
+<h2 id="question">Tell me about a project you built and the problem it solves.</h2>
+<button id="play">▶　Play question</button>
+</section>
+<section id="desk">
+<div class="row"><h3>Your answer</h3><b id="timer">00:30</b></div>
+<p>Speak in English, Telenglish or Hinglish. You have 30 seconds.</p>
+<canvas id="wave" width="1600" height="125" aria-hidden="true"></canvas>
+<audio id="review" controls hidden></audio>
+<div class="actions">
+<button class="primary" id="record" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0014 0v-2M12 19v4"/></svg><span id="recordLabel">Start recording</span></button>
+<button id="upload">↥　Upload audio</button><input type="file" accept="audio/*,.webm" hidden id="file">
+<button id="submit" class="primary" hidden>Get feedback →</button>
+<button id="sample" hidden>View example →</button></div>
+<p id="info" role="status"></p>
+</section>
+<section id="feedback" hidden>
+<div class="row"><h3 id="title">Coach feedback</h3><strong id="score"></strong></div>
+<p id="comparison"></p><div id="metrics"></div>
+<h4>Transcript</h4><p id="transcript"></p>
+<h4>Clarity</h4><p id="clarity"></p>
+<h4>Points to add</h4><ul id="missing"></ul>
+<h4>Possible fillers in the transcript</h4><p id="fillers"></p>
+<article><h3>Try saying it this way</h3><p id="improved"></p><button id="listen">▶　Listen to answer</button></article>
+<h4>Follow-up question</h4><p id="nextText"></p>
+<div class="actions"><button id="retry" class="primary">Retry question</button><button id="next">Practice follow-up →</button></div>
+</section>
+<footer>SpeakPrep　 /　 Interview practice with Sarvam AI</footer></main>
+<script src="/motion.js"></script><script src="/static/app.js"></script></body></html>
