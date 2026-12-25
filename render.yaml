@@ -1,0 +1,9 @@
+# Render free web service (no card on free tier; sleeps after ~15 min idle).
+# Deploy: render.com -> New -> Blueprint -> pick this repo. No secrets needed:
+# the public link runs demo mode + visitor BYOK, so no API key is exposed.
+services:
+  - type: web
+    name: speakprep-interview-voice-agent
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health

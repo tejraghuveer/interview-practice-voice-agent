@@ -1,15 +1,17 @@
 """SpeakPrep — Interview Practice Voice Agent (Sarvam Year-End Hackathon).
 Unified: SpeakPrep UI + real Sarvam wiring. Bulbul asks, Saaras codemix
-understands Telenglish/Hinglish, Sarvam-105B Conversations coaches.
-Routes: SARVAM_API_KEY env -> direct; else Secure Vault helper subprocess;
-else labelled mock/demo. SARVAM_TTS_MODEL override (default bulbul:v3/shubh)
-for private A/B with Sarvam's latest TTS model.
+understands Telenglish/Hinglish and 9 more Indian languages, Sarvam-105B
+Conversations coaches, Mayura translates the corrected answer into the
+student's language. Routes per request: visitor BYOK header
+(X-Sarvam-Api-Key, never stored/logged) -> SARVAM_API_KEY env -> Secure
+Vault helper subprocess -> labelled mock/demo. SARVAM_TTS_MODEL override
+(default bulbul:v3/shubh) for private A/B with Sarvam's latest TTS model.
 """
 import asyncio, base64, json, os, re, shutil, subprocess, sys, tempfile
 from collections import Counter
 import httpx
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Form, UploadFile
+from fastapi import FastAPI, File, Form, Header, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -21,6 +23,26 @@ TTS_MODEL = os.getenv("SARVAM_TTS_MODEL", "bulbul:v3")
 TTS_SPEAKER = os.getenv("SARVAM_TTS_SPEAKER", os.getenv("SARVAM_SPEAKER", "shubh"))
 STT_MODEL = os.getenv("SARVAM_STT_MODEL", "saaras:v4")
 CHAT_MODEL = os.getenv("SARVAM_CHAT_MODEL", "sarvam-105b-conversations")
+TRANSLATE_MODEL = os.getenv("SARVAM_TRANSLATE_MODEL", "mayura:v1")
+# Intersection verified in Sarvam docs 25 Dec 2026: Bulbul TTS (11 langs),
+# Saaras STT (23 langs) and Mayura Translate (11 langs) all support these
+# 10 Indian languages + English, so every option works end to end:
+# answer in it (Saaras codemix) -> corrected answer translated into it
+# (Mayura) -> listen to it (Bulbul).
+LANGUAGES = {"te-IN": "Telugu", "hi-IN": "Hindi", "ta-IN": "Tamil",
+             "kn-IN": "Kannada", "ml-IN": "Malayalam", "bn-IN": "Bengali",
+             "mr-IN": "Marathi", "gu-IN": "Gujarati", "pa-IN": "Punjabi",
+             "od-IN": "Odia", "en-IN": "English (Indian)"}
+DEFAULT_LANGUAGE = "te-IN"
+
+def clean_language(code):
+    return code if code in LANGUAGES else DEFAULT_LANGUAGE
+
+def route(byok_key=None):
+    """(mode, key) for this request. BYOK key is used in-memory only."""
+    key = (byok_key or "").strip()
+    if key: return "byok", key
+    return MODE, API_KEY
 MODE = "env-key" if API_KEY else ("vault-helper" if os.path.isfile(HELPER) else "mock")
 MOCK = MODE == "mock"
 app = FastAPI(title="SpeakPrep — Interview Practice Voice Agent")
@@ -44,7 +66,7 @@ def filler_count(transcript, listed=None):
         if n: counts[f] = n
     return sum(counts.values()), [f"{k} x{v}" if v > 1 else k for k, v in counts.items()]
 
-def headers(): return {"api-subscription-key": API_KEY}
+def headers(key=None): return {"api-subscription-key": key or API_KEY}
 
 async def run_helper(args, timeout=90):
     proc = await asyncio.create_subprocess_exec(sys.executable, HELPER, *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
@@ -55,14 +77,16 @@ async def run_helper(args, timeout=90):
         raise RuntimeError(f"helper {args[0]} failed (rc={proc.returncode}): " + err.decode(errors="replace").strip()[-300:])
     return out.decode(errors="replace")
 
-async def tts_real(text):
-    if MODE == "env-key":
+async def tts_real(text, language_code="en-IN", byok_key=None):
+    mode, key = route(byok_key)
+    lang = clean_language(language_code)
+    if mode in ("env-key", "byok"):
         async with httpx.AsyncClient(timeout=60) as c:
-            r = await c.post("https://api.sarvam.ai/text-to-speech", headers=headers(), json={"text": text[:900], "target_language_code": "en-IN", "speaker": TTS_SPEAKER, "model": TTS_MODEL, "output_audio_codec": "wav"})
+            r = await c.post("https://api.sarvam.ai/text-to-speech", headers=headers(key), json={"text": text[:900], "target_language_code": lang, "speaker": TTS_SPEAKER, "model": TTS_MODEL, "output_audio_codec": "wav"})
             r.raise_for_status(); return (r.json().get("audios") or [None])[0]
     fd, path = tempfile.mkstemp(suffix=".wav"); os.close(fd)
     try:
-        await run_helper(["tts", text[:900], path, TTS_MODEL, TTS_SPEAKER])
+        await run_helper(["tts", text[:900], path, TTS_MODEL, TTS_SPEAKER, lang])
         return base64.b64encode(open(path, "rb").read()).decode()
     finally: os.unlink(path)
 
@@ -81,25 +105,71 @@ def to_wav(blob, filename):
         if p.returncode != 0 or not os.path.isfile(dst): raise RuntimeError("Could not decode audio. Try a WAV file.")
         return open(dst, "rb").read()
 
-async def stt_real(blob, filename):
+async def stt_real(blob, filename, language_code=DEFAULT_LANGUAGE, byok_key=None):
     wav = to_wav(blob, filename)
-    if MODE == "env-key":
+    mode, key = route(byok_key)
+    lang = clean_language(language_code)
+    if mode in ("env-key", "byok"):
         async with httpx.AsyncClient(timeout=90) as c:
-            r = await c.post("https://api.sarvam.ai/speech-to-text", headers=headers(), files={"file": ("answer.wav", wav, "audio/wav")}, data={"model": STT_MODEL, "mode": "codemix", "language_code": "unknown"})
+            r = await c.post("https://api.sarvam.ai/speech-to-text", headers=headers(key), files={"file": ("answer.wav", wav, "audio/wav")}, data={"model": STT_MODEL, "mode": "codemix", "language_code": lang})
             r.raise_for_status(); return r.json().get("transcript", "")
     fd, path = tempfile.mkstemp(suffix=".wav")
     try:
         with os.fdopen(fd, "wb") as f: f.write(wav)
-        return json.loads(await run_helper(["stt", path, "codemix"])).get("transcript", "")
+        return json.loads(await run_helper(["stt", path, "codemix", lang])).get("transcript", "")
     finally: os.unlink(path)
 
-async def chat_real(q, transcript):
+async def chat_real(q, transcript, language_code=DEFAULT_LANGUAGE, byok_key=None):
+    lang_name = LANGUAGES[clean_language(language_code)]
+    system = FEEDBACK_SYSTEM + f" The student's language is {lang_name}; understand {lang_name}-English code-mixing in the transcript and do not penalize it."
     user = json.dumps({"question": q, "transcript": transcript}, ensure_ascii=False)
-    if MODE == "env-key":
+    mode, key = route(byok_key)
+    if mode in ("env-key", "byok"):
         async with httpx.AsyncClient(timeout=90) as c:
-            r = await c.post("https://api.sarvam.ai/v2/chat/completions", headers={**headers(), "Content-Type": "application/json"}, json={"model": CHAT_MODEL, "temperature": 0.1, "messages": [{"role":"system","content":FEEDBACK_SYSTEM},{"role":"user","content":user}]})
+            r = await c.post("https://api.sarvam.ai/v2/chat/completions", headers={**headers(key), "Content-Type": "application/json"}, json={"model": CHAT_MODEL, "temperature": 0.1, "messages": [{"role":"system","content":system},{"role":"user","content":user}]})
             r.raise_for_status(); return r.json()["choices"][0]["message"]["content"]
-    return await run_helper(["chat", FEEDBACK_SYSTEM, user])
+    return await run_helper(["chat", system, user])
+
+async def translate_real(text, language_code, byok_key=None):
+    """Mayura translate (POST /translate) of the corrected answer, English
+    -> student's language, modern-colloquial so it sounds spoken, not formal."""
+    lang = clean_language(language_code)
+    mode, key = route(byok_key)
+    if mode in ("env-key", "byok"):
+        async with httpx.AsyncClient(timeout=60) as c:
+            r = await c.post("https://api.sarvam.ai/translate", headers={**headers(key), "Content-Type": "application/json"}, json={"input": text[:1000], "source_language_code": "en-IN", "target_language_code": lang, "model": TRANSLATE_MODEL, "mode": "modern-colloquial"})
+            r.raise_for_status(); return r.json().get("translated_text", "")
+    return json.loads(await run_helper(["translate", text[:1000], lang, "en-IN", TRANSLATE_MODEL, "modern-colloquial"])).get("translated_text", "")
+
+async def add_translation(result, language_code, byok_key=None):
+    """Attach translated corrected answer; labelled mock on any fallback."""
+    lang = clean_language(language_code)
+    corrected = result.get("corrected_answer", "")
+    result["translated_language"] = lang
+    result["translated_language_name"] = LANGUAGES[lang]
+    if lang == "en-IN":
+        result["translated_answer"] = corrected
+        result["translate_mock"] = False
+        result["translate_note"] = "Selected language is English, so no translation call was made."
+        return result
+    if not corrected:
+        result["translated_answer"] = ""
+        result["translate_mock"] = True
+        return result
+    mode, _ = route(byok_key)
+    if mode == "mock" or result.get("mock"):
+        result["translated_answer"] = f"[MOCK {LANGUAGES[lang]} translation] " + corrected
+        result["translate_mock"] = True
+        return result
+    try:
+        translated = await translate_real(corrected, lang, byok_key)
+        if not translated.strip(): raise RuntimeError("empty translation")
+        result["translated_answer"] = translated
+        result["translate_mock"] = False
+    except Exception as e:
+        result["translated_answer"] = f"[MOCK {LANGUAGES[lang]} translation — real Translate failed ({e})] " + corrected
+        result["translate_mock"] = True
+    return result
 
 def repair_json(raw):
     cleaned = re.sub(r"```(?:json)?", "", raw).strip()
@@ -120,46 +190,58 @@ def normalise(fb, transcript):
     return out
 
 @app.get("/api/health")
-def health(): return {"status":"ok","mode":MODE,"mock":MOCK,"max_seconds":30,"tts_model":TTS_MODEL,"tts_speaker":TTS_SPEAKER,"stt_model":STT_MODEL,"chat_model":CHAT_MODEL,"topics":TOPICS}
+def health(): return {"status":"ok","mode":MODE,"mock":MOCK,"byok_supported":True,"max_seconds":30,"tts_model":TTS_MODEL,"tts_speaker":TTS_SPEAKER,"stt_model":STT_MODEL,"chat_model":CHAT_MODEL,"translate_model":TRANSLATE_MODEL,"products":["Saaras STT","Bulbul TTS","Sarvam-105B Conversations","Mayura Translate"],"languages":LANGUAGES,"default_language":DEFAULT_LANGUAGE,"topics":TOPICS}
 
 @app.get("/api/questions")
 def questions(): return {"topics": TOPICS, "questions": QUESTION_BANK}
 
 @app.post("/api/question")
-async def question(payload: dict):
+async def question(payload: dict, x_sarvam_api_key: str = Header(None)):
     topic = payload.get("topic") if payload.get("topic") in QUESTION_BANK else TOPICS[0]
     idx = int(payload.get("index", 0)) % len(QUESTION_BANK[topic])
     text = (payload.get("text") or QUESTION_BANK[topic][idx]).strip()[:900]
-    base = {"mode": MODE, "topic": topic, "index": idx, "question": text}
-    if MOCK: return {**base, "mock": True, "audio": None, "audio_base64": None, "note": "Demo/mock mode: browser voice will speak it."}
+    lang = clean_language(payload.get("language_code") or "en-IN")
+    mode, _ = route(x_sarvam_api_key)
+    base = {"mode": mode, "topic": topic, "index": idx, "question": text, "language_code": lang}
+    if mode == "mock": return {**base, "mock": True, "audio": None, "audio_base64": None, "note": "Demo/mock mode: browser voice will speak it."}
     try:
-        audio = await tts_real(text)
+        audio = await tts_real(text, lang, x_sarvam_api_key)
         if not audio: raise RuntimeError("no audio returned")
     except Exception as e:
         return {**base, "mock": True, "audio": None, "audio_base64": None, "note": f"Real TTS failed ({e}); browser voice fallback."}
     return {**base, "mock": False, "audio": audio, "audio_base64": audio}
 
 @app.post("/api/speak")
-async def speak(payload: dict): return await question(payload)
+async def speak(payload: dict, x_sarvam_api_key: str = Header(None)): return await question(payload, x_sarvam_api_key)
 
 @app.post("/api/answer")
-async def answer(question: str = Form(None), question_text: str = Form(None), file: UploadFile = File(None), audio: UploadFile = File(None)):
+async def answer(question: str = Form(None), question_text: str = Form(None), language_code: str = Form(DEFAULT_LANGUAGE), file: UploadFile = File(None), audio: UploadFile = File(None), x_sarvam_api_key: str = Header(None)):
     q = question or question_text or QUESTION_BANK[TOPICS[0]][0]
+    lang = clean_language(language_code)
+    mode, _ = route(x_sarvam_api_key)
     upload = file or audio
-    if upload is None or MOCK:
-        return {"mock": True, "mode": MODE, "transcript": "[MOCK] Nenu StudyLens build chesanu, basically PDF upload chesi questions adagachu.", "feedback": MOCK_FEEDBACK, **MOCK_FEEDBACK}
+    if upload is None or mode == "mock":
+        result = {"mock": True, "mode": mode, "language_code": lang, "transcript": "[MOCK] Nenu StudyLens build chesanu, basically PDF upload chesi questions adagachu.", "feedback": MOCK_FEEDBACK, **MOCK_FEEDBACK}
+        return await add_translation(result, lang, x_sarvam_api_key)
     blob = await upload.read()
     try:
-        transcript = await stt_real(blob, upload.filename)
+        transcript = await stt_real(blob, upload.filename, lang, x_sarvam_api_key)
         if not transcript.strip(): raise RuntimeError("no speech detected")
     except Exception as e:
-        return {"mock": True, "mode": MODE, "transcript": "[MOCK] Real STT failed; mock transcript shown.", "feedback": MOCK_FEEDBACK, **MOCK_FEEDBACK, "note": f"Real STT failed ({e}); mock fallback."}
+        result = {"mock": True, "mode": mode, "language_code": lang, "transcript": "[MOCK] Real STT failed; mock transcript shown.", "feedback": MOCK_FEEDBACK, **MOCK_FEEDBACK, "note": f"Real STT failed ({e}); mock fallback."}
+        return await add_translation(result, lang, x_sarvam_api_key)
     try:
-        fb = normalise(repair_json(await chat_real(q, transcript)), transcript)
+        # 105B occasionally returns malformed JSON; one retry before mock.
+        try:
+            fb = normalise(repair_json(await chat_real(q, transcript, lang, x_sarvam_api_key)), transcript)
+        except Exception:
+            fb = normalise(repair_json(await chat_real(q, transcript, lang, x_sarvam_api_key)), transcript)
     except Exception as e:
         fb = {**MOCK_FEEDBACK, "clarity": f"[MOCK feedback] Real feedback failed ({e}) - retry.", "corrected_answer": "", "next_question": q}
-        return {"mock": False, "mode": MODE, "transcript": transcript, "feedback": fb, "feedback_mock": True, **fb}
-    return {"mock": False, "mode": MODE, "transcript": transcript, "feedback": fb, **fb}
+        result = {"mock": False, "mode": mode, "language_code": lang, "transcript": transcript, "feedback": fb, "feedback_mock": True, **fb}
+        return await add_translation(result, lang, x_sarvam_api_key)
+    result = {"mock": False, "mode": mode, "language_code": lang, "transcript": transcript, "feedback": fb, **fb}
+    return await add_translation(result, lang, x_sarvam_api_key)
 
 @app.get("/motion.js")
 def motion():

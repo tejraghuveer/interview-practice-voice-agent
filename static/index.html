@@ -5,7 +5,8 @@
 <body>
 <header><nav><strong><i aria-hidden="true">❙▎❙</i>SpeakPrep</strong><span id="mode">Connecting…</span></nav></header>
 <main>
-<div class="heading"><h1>Practice studio</h1><select id="topic" aria-label="Question topic"><option>Project interview</option><option>HR interview</option><option>Python</option><option>Data structures</option></select></div>
+<div class="heading"><h1>Practice studio</h1><div class="pickers"><select id="topic" aria-label="Question topic"><option>Project interview</option><option>HR interview</option><option>Python</option><option>Data structures</option></select><select id="language" aria-label="Your language"></select></div></div>
+<details id="byok"><summary>Use your own Sarvam API key (optional)</summary><p>On the public demo link, paste your own Sarvam key to run the real voice loop on your credits. It is kept only in this tab's memory, sent only with your requests, and never stored on the server.</p><input id="byokKey" type="password" autocomplete="off" placeholder="Sarvam API key" aria-label="Your Sarvam API key"></details>
 <section class="hero">
 <canvas id="art" width="800" height="520" aria-hidden="true"></canvas>
 <label id="number">QUESTION 01</label>
@@ -14,7 +15,7 @@
 </section>
 <section id="desk">
 <div class="row"><h3>Your answer</h3><b id="timer">00:30</b></div>
-<p>Speak in English, Telenglish or Hinglish. You have 30 seconds.</p>
+<p id="speakHint">Answer in Telugu, English, or a mix of both. You have 30 seconds.</p>
 <canvas id="wave" width="1600" height="125" aria-hidden="true"></canvas>
 <audio id="review" controls hidden></audio>
 <div class="actions">
@@ -32,6 +33,7 @@
 <h4>Points to add</h4><ul id="missing"></ul>
 <h4>Possible fillers in the transcript</h4><p id="fillers"></p><p id="fillerCount"></p>
 <article><h3>Try saying it this way</h3><p id="improved"></p><button id="listen">▶　Listen to answer</button></article>
+<article id="translatedBox"><h3 id="translatedTitle">Same answer in your language</h3><p id="translated"></p><button id="listenTranslated">▶　Listen in your language</button></article>
 <h4>Follow-up question</h4><p id="nextText"></p>
 <div class="actions"><button id="retry" class="primary">Retry question</button><button id="next">Practice follow-up →</button></div>
 </section>

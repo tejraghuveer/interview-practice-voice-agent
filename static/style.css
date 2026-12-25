@@ -40,3 +40,9 @@ nav{height:60px}.heading{margin:18px 0;flex-wrap:wrap}select{min-height:40px;pad
 section{padding:21px;border-radius:18px}h2{max-width:100%}#art{height:85px;top:auto;bottom:0;width:50%}
 #sample{margin:0}button{padding:0 12px;font-size:13px}.actions{gap:8px}
 #wave{height:46px}p{font-size:14px}h3{font-size:18px}}
+
+.pickers{display:flex;gap:10px;flex-wrap:wrap}
+#byok{margin:-6px 0 20px;color:#a7acb7;font-size:13px}
+#byok summary{cursor:pointer}
+#byok input{margin-top:10px;width:min(420px,100%);min-height:42px;border-radius:12px;border:1px solid #393c45;background:#25292f;color:#ededf3;padding:0 14px;font:14px system-ui}
+#listenTranslated{background:#ffffff10;border-color:#ffffff35}

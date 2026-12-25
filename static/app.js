@@ -5,6 +5,22 @@ let qIndex = 0;
 fetch('/api/questions').then(r=>r.json()).then(d=>{ if(d.questions) bank=d.questions; }).catch(()=>{});
 function topicQs(){ return bank[$('topic').value] || Object.values(bank)[0]; }
 let demo=true, busy=false, rec, stream, context, frame, deadline, clip, previous, count=1, player;
+let serverMock=true, languages={'te-IN':'Telugu','hi-IN':'Hindi','ta-IN':'Tamil','kn-IN':'Kannada','ml-IN':'Malayalam','bn-IN':'Bengali','mr-IN':'Marathi','gu-IN':'Gujarati','pa-IN':'Punjabi','od-IN':'Odia','en-IN':'English (Indian)'};
+function byokKey(){ return $('byokKey').value.trim(); }
+function langCode(){ return $('language').value || 'te-IN'; }
+function langName(){ return languages[langCode()] || 'Telugu'; }
+function fillLanguages(selected){
+  $('language').replaceChildren(...Object.entries(languages).map(([code,name])=>{
+    const o=document.createElement('option'); o.value=code; o.textContent='My language: '+name; return o;
+  }));
+  $('language').value=languages[selected]?selected:'te-IN';
+  updateHint();
+}
+function updateHint(){
+  $('speakHint').textContent=langCode()==='en-IN'
+    ? 'Answer in English. You have 30 seconds.'
+    : 'Answer in '+langName()+', English, or a mix of both. You have 30 seconds.';
+}
 const cache = new Map();
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 function art() {
@@ -40,11 +56,12 @@ function hint(){
 }
 function lock(value){
   busy=value;
-  document.querySelectorAll('button,select').forEach(el=>el.disabled=value);
+  document.querySelectorAll('button,select,input').forEach(el=>el.disabled=value);
 }
 async function request(path,body){
-  const r=await fetch('/api/'+path,{method:body?'POST':'GET',body,
-    headers:typeof body==='string'?{'Content-Type':'application/json'}:{},signal:AbortSignal.timeout(110000)});
+  const headers=typeof body==='string'?{'Content-Type':'application/json'}:{};
+  if(byokKey())headers['X-Sarvam-Api-Key']=byokKey();
+  const r=await fetch('/api/'+path,{method:body?'POST':'GET',body,headers,signal:AbortSignal.timeout(110000)});
   const result=await r.json();
   if(!r.ok)throw Error(typeof result.detail==='string'?result.detail:'Request failed. Please retry.');
   return result;
@@ -55,8 +72,9 @@ function stopAudio(){
   window.speechSynthesis?.cancel();
   $('play').textContent='▶　Play question';
   $('listen').textContent='▶　Listen to answer';
+  $('listenTranslated').textContent='▶　Listen in your language';
 }
-async function say(id,text){
+async function say(id,text,lang='en-IN'){
   const playing=$(id).textContent.includes('Stop');
   stopAudio();
   if(playing)return;
@@ -66,18 +84,19 @@ async function say(id,text){
     if(demo){
       if(!window.speechSynthesis)throw Error();
       const utter=new SpeechSynthesisUtterance(text);
-      utter.lang='en-IN';
+      utter.lang=lang;
       utter.onend=stopAudio;
       utter.onerror=()=>{stopAudio();notice('Browser voice unavailable. Read the text instead.',true)};
       speechSynthesis.speak(utter);
     }else{
-      if(!cache.has(text)){
-        const result=await request('question',JSON.stringify({text}));
+      const cacheKey=lang+'|'+text;
+      if(!cache.has(cacheKey)){
+        const result=await request('question',JSON.stringify({text,language_code:lang}));
         if(!result.audio)throw Error();
         if(cache.size>=6)cache.delete(cache.keys().next().value);
-        cache.set(text,result.audio);
+        cache.set(cacheKey,result.audio);
       }
-      player=new Audio('data:audio/wav;base64,'+cache.get(text));
+      player=new Audio('data:audio/wav;base64,'+cache.get(cacheKey));
       player.onended=stopAudio;
       await player.play();
     }
@@ -85,8 +104,16 @@ async function say(id,text){
   }catch{stopAudio();notice('Voice unavailable. You can still practice from the text.',true)}
   finally{lock(false)}
 }
-$('play').onclick=()=>say('play',$('question').textContent);
-$('listen').onclick=()=>say('listen',$('improved').textContent);
+$('play').onclick=()=>say('play',$('question').textContent,'en-IN');
+$('listen').onclick=()=>say('listen',$('improved').textContent,'en-IN');
+$('listenTranslated').onclick=()=>say('listenTranslated',$('translated').textContent,langCode());
+$('language').onchange=()=>{updateHint();previous=null};
+$('byokKey').oninput=()=>{
+  demo=serverMock&&!byokKey();
+  $('mode').textContent=byokKey()?'Sarvam live · your key':(serverMock?'Demo / mock mode':'Sarvam live');
+  $('sample').hidden=!demo||$('topic').selectedIndex!==0;
+  hint();
+};
 $('review').onplay=()=>{player?.pause();window.speechSynthesis?.cancel()};
 function clearClip(){
   stopAudio();
@@ -218,6 +245,9 @@ function show(d){
   $('fillers').textContent=(d.filler_words||[]).join(', ')||'None identified';
   $('fillerCount').textContent='Filler count: '+(d.filler_count ?? (d.filler_words||[]).length);
   $('improved').textContent=d.corrected_answer;
+  $('translatedTitle').textContent='Same answer in '+(d.translated_language_name||langName())+(d.translate_mock?' · MOCK':'');
+  $('translated').textContent=d.translated_answer||'';
+  $('translatedBox').hidden=!d.translated_answer;
   $('nextText').textContent=d.next_question;
   $('next').hidden=demo;
   $('retry').textContent=demo?'Back to practice':'Retry question';
@@ -226,7 +256,7 @@ function show(d){
 $('submit').onclick=async()=>{
   stopAudio();lock(true);notice('Transcribing and reviewing your answer…');
   const form=new FormData();
-  form.append('question',$('question').textContent);form.append('file',clip,'answer.wav');
+  form.append('question',$('question').textContent);form.append('language_code',langCode());form.append('file',clip,'answer.wav');
   try{show(await request('answer',form))}
   catch(e){notice(e.message+' Your clip is ready to resend.',true)}
   finally{lock(false)}
@@ -237,6 +267,7 @@ $('sample').onclick=()=>show({
   clarity:'You named the tools. Start with the problem your project solves.',
   missing_points:['Describe who needs the app.','Explain how you check the answer against the document.'],
   filler_words:['Basically'],corrected_answer:'I built StudyLens to help people find answers in PDF documents. Users upload a PDF and ask questions about it. I used FastAPI and retrieval-augmented generation to find relevant passages and generate answers based on the document.',
+  translated_answer:'[MOCK translation] In the live app, Sarvam Mayura translates this corrected answer into your selected language here.',translated_language_name:'your language',translate_mock:true,
   next_question:'How do you check whether an answer is supported by the PDF?'
 });
 function reset(text){
@@ -251,8 +282,11 @@ $('nextQ').onclick=()=>{previous=null;qIndex=(qIndex+1)%topicQs().length;count=q
 $('retry').onclick=()=>reset($('question').textContent);
 $('next').onclick=()=>{previous=null;count++;reset($('nextText').textContent)};
 lock(true);
+fillLanguages('te-IN');
 request('health').then(d=>{
-  demo=d.mock;
+  serverMock=d.mock;
+  demo=d.mock&&!byokKey();
+  if(d.languages){languages=d.languages;fillLanguages(d.default_language||'te-IN');}
   $('mode').textContent=demo?'Demo / mock mode':'Sarvam live · '+(d.mode||'connected');
   $('sample').hidden=!demo;
   lock(false);hint();

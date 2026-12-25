@@ -1,0 +1,113 @@
+"""Root app tests: languages, Mayura translate wiring, BYOK routing.
+
+Run: python -m unittest test_app -v   (no network: Sarvam calls are faked
+or forced into labelled mock mode)
+"""
+import io
+import unittest
+import wave
+from unittest.mock import AsyncMock, patch
+
+from fastapi.testclient import TestClient
+
+import app
+
+
+def wav(seconds=1):
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setparams((1, 2, 16000, 0, "NONE", "NONE"))
+        w.writeframes(b"\x01\x00" * 16000 * seconds)
+    return buf.getvalue()
+
+
+class Tests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app.app)
+
+    def test_health_lists_10_indian_languages_plus_english(self):
+        d = self.client.get("/api/health").json()
+        indian = [c for c in d["languages"] if c != "en-IN"]
+        self.assertEqual(len(indian), 10)
+        self.assertIn("te-IN", d["languages"])
+        self.assertIn("od-IN", d["languages"])
+        self.assertTrue(d["byok_supported"])
+        self.assertEqual(d["translate_model"], "mayura:v1")
+        self.assertEqual(len(d["products"]), 4)
+
+    def test_mock_answer_has_labelled_mock_translation(self):
+        with patch.object(app, "MODE", "mock"):
+            r = self.client.post(
+                "/api/answer",
+                data={"question": "What did you build?", "language_code": "ta-IN"},
+                files={"file": ("answer.wav", wav(), "audio/wav")},
+            ).json()
+        self.assertTrue(r["mock"])
+        self.assertTrue(r["translate_mock"])
+        self.assertIn("[MOCK Tamil translation]", r["translated_answer"])
+        self.assertEqual(r["translated_language"], "ta-IN")
+
+    def test_unknown_language_falls_back_to_telugu(self):
+        self.assertEqual(app.clean_language("xx-IN"), "te-IN")
+        self.assertEqual(app.clean_language("kn-IN"), "kn-IN")
+
+    def test_real_path_translates_corrected_answer(self):
+        feedback = (
+            '{"correctness":3,"relevance":2,"structure":1,"completeness":1,'
+            '"clarity":"Start with the problem.","missing_points":["Who needs it"],'
+            '"corrected_answer":"I built StudyLens to find answers in PDFs.",'
+            '"next_question":"How do you test it?","filler_words":[]}'
+        )
+        with patch.object(app, "MODE", "env-key"), \
+             patch.object(app, "stt_real", AsyncMock(return_value="Nenu StudyLens build chesanu")), \
+             patch.object(app, "chat_real", AsyncMock(return_value=feedback)), \
+             patch.object(app, "translate_real", AsyncMock(return_value="TRANSLATED-TEXT")) as tr:
+            r = self.client.post(
+                "/api/answer",
+                data={"question": "What did you build?", "language_code": "hi-IN"},
+                files={"file": ("answer.wav", wav(), "audio/wav")},
+            ).json()
+        self.assertFalse(r["mock"])
+        self.assertEqual(r["translated_answer"], "TRANSLATED-TEXT")
+        self.assertFalse(r["translate_mock"])
+        tr.assert_awaited_once()
+        self.assertEqual(tr.await_args.args[1], "hi-IN")
+
+    def test_english_selection_skips_translate_call(self):
+        with patch.object(app, "translate_real", AsyncMock()) as tr:
+            import asyncio
+            result = {"corrected_answer": "Hello.", "mock": False}
+            out = asyncio.run(app.add_translation(result, "en-IN"))
+        tr.assert_not_awaited()
+        self.assertEqual(out["translated_answer"], "Hello.")
+        self.assertFalse(out["translate_mock"])
+
+    def test_byok_header_routes_to_visitor_key(self):
+        seen = {}
+
+        async def fake_tts(text, language_code="en-IN", byok_key=None):
+            seen["lang"] = language_code
+            seen["key"] = byok_key
+            return "ZmFrZQ=="
+
+        with patch.object(app, "MODE", "mock"), patch.object(app, "tts_real", fake_tts):
+            r = self.client.post(
+                "/api/question",
+                json={"text": "Namaste", "language_code": "hi-IN"},
+                headers={"X-Sarvam-Api-Key": "visitor-key-123"},
+            ).json()
+        self.assertEqual(r["mode"], "byok")
+        self.assertFalse(r["mock"])
+        self.assertEqual(seen, {"lang": "hi-IN", "key": "visitor-key-123"})
+        # The visitor key is never echoed back in the response.
+        self.assertNotIn("visitor-key-123", str(r))
+
+    def test_no_key_no_server_key_is_mock(self):
+        with patch.object(app, "MODE", "mock"):
+            r = self.client.post("/api/question", json={"text": "Hello"}).json()
+        self.assertTrue(r["mock"])
+        self.assertIsNone(r["audio"])
+
+
+if __name__ == "__main__":
+    unittest.main()
