@@ -58,3 +58,18 @@ uvicorn app:app --reload --port 8000
   voice); (3) browser MediaRecorder (webm) upload path — helper labels
   uploads `audio.wav`, untested with webm bytes. Check Indus credits.
 - ⏳ Not yet: public GitHub repo, daily post, leaderboard form update.
+
+## Unified SpeakPrep app (25 Dec, Tej approved)
+Final app at repo root = SpeakPrep practice-studio UI (topic select
+Project/HR/Python/Data structures, waveform, recording review, coach
+feedback, corrected-answer listen, retry comparison) + real Sarvam wiring
+via env key or Secure Vault helper. Question bank: 6 per topic
+(`/api/questions`), Next question cycling, filler count, score breakdown
+(correctness/4 + relevance/structure/completeness /2 each).
+MediaRecorder webm fixed two ways: browser converts to 16kHz mono WAV
+before upload, server ffmpeg-normalises any webm/mp4/ogg to WAV so bytes
+are never mislabelled. Mock/demo mode clearly labelled.
+Verified 25 Dec: health vault-helper mock:false; real TTS question audio;
+real /api/answer from a webm upload (exact transcript + feedback JSON);
+corrected-answer TTS playback; secret scan clean.
+Still to test: real human Telenglish voice, Sarvam's latest TTS model A/B.
