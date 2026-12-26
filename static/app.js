@@ -190,7 +190,7 @@ $('record').onclick=async()=>{
       release();clearClip();prepare(blob,true);
     };
     rec.onerror=()=>{rec.onstop=null;release();lock(false);clearClip();notice('Recording failed. Try an upload.',true)};
-    rec.start();clearClip();
+    rec.start();clearClip();setStep(2);
     $('record').disabled=false;
     $('recordLabel').textContent='Stop recording';
     notice('Recording… Stop whenever you finish.');
@@ -224,17 +224,30 @@ function reveal(id){
   }
   el.scrollIntoView({behavior:reduced?'instant':'smooth',block:'start'});
 }
+function setStep(n){
+  [1,2,3].forEach(i=>$('step'+i)?.classList.toggle('active',i===n));
+}
 function show(d){
   stopAudio();
+  setStep(3);
   $('desk').hidden=true;
   const isMock=Boolean(d.mock||d.feedback_mock);
   $('title').textContent=d.mock?'Coach feedback · MOCK (demo)':(d.feedback_mock?'Coach feedback · MOCK feedback':'Coach feedback');
   $('score').textContent=d.score+'/10';
   const metrics=['correctness','relevance','structure','completeness'];
   $('metrics').replaceChildren(...metrics.map((key,i)=>{
-    const el=document.createElement('span');
-    el.textContent=key+' '+d[key]+'/'+(i===0?4:2);
-    return el;
+    const max=i===0?4:2;
+    const val=Math.max(0,Math.min(max,Number(d[key])||0));
+    const card=document.createElement('div');card.className='metric-card';
+    const top=document.createElement('div');top.className='metric-top';
+    const lbl=document.createElement('span');lbl.textContent=key;
+    const num=document.createElement('b');num.textContent=val+'/'+max;
+    top.append(lbl,num);
+    const bar=document.createElement('div');bar.className='bar';
+    const fill=document.createElement('i');fill.style.width=Math.round((val/max)*100)+'%';
+    bar.appendChild(fill);
+    card.append(top,bar);
+    return card;
   }));
   $('comparison').textContent=demo?'Sample project question only. Your recording was not evaluated.':
     previous?'Last attempt '+previous.score+'/10 → '+d.score+'/10. '+metrics.map(k=>k+' '+previous[k]+' → '+d[k]).join(' · '):'';
@@ -278,7 +291,7 @@ $('sample').onclick=()=>show({
   next_question:'How do you check whether an answer is supported by the PDF?'
 });
 function reset(text){
-  clearClip();hint();
+  clearClip();hint();setStep(1);
   $('question').textContent=text;
   $('number').textContent='QUESTION '+String(count).padStart(2,'0');
   $('feedback').hidden=true;$('desk').hidden=false;

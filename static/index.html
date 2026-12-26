@@ -1,42 +1,141 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SpeakPrep · Interview Practice Voice Agent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css"></head>
 <body>
-<header><nav><strong><i aria-hidden="true">❙▎❙</i>SpeakPrep</strong><span id="mode">Connecting…</span></nav></header>
+<div class="ambient" aria-hidden="true"></div>
+<header><nav>
+  <strong><i aria-hidden="true">❙▎❙</i><span>SpeakPrep<small>Sarvam Voice Coach</small></span></strong>
+  <span id="mode">Connecting…</span>
+</nav></header>
 <main>
-<div class="heading"><h1>Practice studio</h1><div class="pickers"><select id="topic" aria-label="Question topic"><option>Project interview</option><option>HR interview</option><option>Python</option><option>Data structures</option></select><select id="language" aria-label="Your language"></select></div></div>
-<details id="byok"><summary>Use your own Sarvam API key (optional)</summary><p>On the public demo link, paste your own Sarvam key to run the real voice loop on your credits. It is kept only in this tab's memory, sent only with your requests, and never stored on the server.</p><input id="byokKey" type="password" autocomplete="off" placeholder="Sarvam API key" aria-label="Your Sarvam API key"></details>
-<details id="resumeBox"><summary>Tailor questions from your resume (optional)</summary><p>Enter your target role and paste a short resume/project summary or upload a text-based PDF (max 5 MB). Never stored on the server.</p><input id="targetRole" type="text" maxlength="120" placeholder="Target role (e.g. Python Developer, Data Analyst)" aria-label="Target role"><textarea id="resumeText" rows="4" maxlength="4000" placeholder="Paste your skills, projects, or resume text here…" aria-label="Resume or project text"></textarea><div class="actions"><button type="button" id="resumeUpload">↥　Upload PDF</button><input id="resumeFile" type="file" accept=".pdf,application/pdf" hidden><span id="resumeFileName"></span><button type="button" class="primary" id="genResume">Generate questions →</button></div><p id="resumeStatus" role="status"></p><div id="resumeSkills"></div></details>
+<div class="heading">
+  <div>
+    <span class="eyebrow">INDIC VOICE INTERVIEW STUDIO</span>
+    <h1>Practice out loud.<br><span>Think in your language.</span></h1>
+  </div>
+  <div class="pickers">
+    <select id="topic" aria-label="Question topic"><option>Project interview</option><option>HR interview</option><option>Python</option><option>Data structures</option></select>
+    <select id="language" aria-label="Your language"></select>
+  </div>
+</div>
+
+<div class="utility-grid">
+  <details id="byok" class="panel-card">
+    <summary><span class="summary-title">🔑 Use your own Sarvam API key <span class="opt-pill">optional</span></span></summary>
+    <p>Paste your own Sarvam key to run the real voice loop on your credits. Kept only in this tab's memory and never stored on the server.</p>
+    <input id="byokKey" type="password" autocomplete="off" placeholder="Sarvam API key" aria-label="Your Sarvam API key">
+  </details>
+  <details id="resumeBox" class="panel-card">
+    <summary><span class="summary-title">📄 Tailor from your resume <span class="opt-pill">optional</span></span></summary>
+    <p>Enter a target role and paste a short summary or upload a text-based PDF (max 5 MB). Never stored on the server.</p>
+    <input id="targetRole" type="text" maxlength="120" placeholder="Target role (e.g. Python Developer, Data Analyst)" aria-label="Target role">
+    <textarea id="resumeText" rows="3" maxlength="4000" placeholder="Paste your skills, projects, or resume text here…" aria-label="Resume or project text"></textarea>
+    <div class="actions">
+      <button type="button" id="resumeUpload">↥ Upload PDF</button>
+      <input id="resumeFile" type="file" accept=".pdf,application/pdf" hidden>
+      <span id="resumeFileName"></span>
+      <button type="button" class="primary" id="genResume">Generate questions →</button>
+    </div>
+    <p id="resumeStatus" role="status"></p>
+    <div id="resumeSkills"></div>
+  </details>
+</div>
+
+<ol class="steps" aria-label="Practice steps">
+  <li id="step1" class="active"><b>1</b> Ask</li>
+  <li id="step2"><b>2</b> Speak</li>
+  <li id="step3"><b>3</b> Coach</li>
+</ol>
+
 <section class="hero">
-<canvas id="art" width="800" height="520" aria-hidden="true"></canvas>
-<label id="number">QUESTION 01</label>
-<h2 id="question">Tell me about a project you built and the problem it solves.</h2>
-<button id="play">▶　Play question</button> <button id="nextQ">Next question →</button>
+  <canvas id="art" width="800" height="520" aria-hidden="true"></canvas>
+  <label id="number">QUESTION 01</label>
+  <h2 id="question">Tell me about a project you built and the problem it solves.</h2>
+  <div class="actions">
+    <button id="play">▶ Play question</button>
+    <button id="nextQ">Next question →</button>
+  </div>
 </section>
+
 <section id="desk">
-<div class="row"><h3>Your answer</h3><b id="timer">00:30</b></div>
-<p id="speakHint">Answer in Telugu, English, or a mix of both. You have 30 seconds.</p>
-<canvas id="wave" width="1600" height="125" aria-hidden="true"></canvas>
-<audio id="review" controls hidden></audio>
-<div class="actions">
-<button class="primary" id="record" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0014 0v-2M12 19v4"/></svg><span id="recordLabel">Start recording</span></button>
-<button id="upload">↥　Upload audio</button><input type="file" accept="audio/*,.webm" hidden id="file">
-<button id="submit" class="primary" hidden>Get feedback →</button>
-<button id="sample" hidden>View example →</button></div>
-<p id="info" role="status"></p>
+  <div class="row"><h3>Your answer</h3><b id="timer">00:30</b></div>
+  <p id="speakHint">Answer in Telugu, English, or a mix of both. You have 30 seconds.</p>
+  <canvas id="wave" width="1600" height="125" aria-hidden="true"></canvas>
+  <audio id="review" controls hidden></audio>
+  <div class="actions">
+    <button class="primary" id="record" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0014 0v-2M12 19v4"/></svg><span id="recordLabel">Start recording</span></button>
+    <button id="upload">↥ Upload audio</button><input type="file" accept="audio/*,.webm" hidden id="file">
+    <button id="submit" class="primary" hidden>Get feedback →</button>
+    <button id="sample" hidden>View example →</button>
+  </div>
+  <p id="info" role="status"></p>
 </section>
+
 <section id="feedback" hidden>
-<div class="row"><h3 id="title">Coach feedback</h3><strong id="score"></strong></div>
-<p id="comparison"></p><div id="metrics"></div>
-<h4>Transcript</h4><p id="transcript"></p>
-<h4>Clarity</h4><p id="clarity"></p>
-<h4>Points to add</h4><ul id="missing"></ul>
-<h4>Possible fillers in the transcript</h4><p id="fillers"></p><p id="fillerCount"></p>
-<article id="improvedBox"><h3>Try saying it this way</h3><p id="improved"></p><button id="listen">▶　Listen to answer</button></article>
-<article id="translatedBox"><h3 id="translatedTitle">Same answer in your language</h3><p id="translated"></p><button id="listenTranslated">▶　Listen in your language</button></article>
-<h4>Follow-up question</h4><p id="nextText"></p>
-<div class="actions"><button id="retry" class="primary">Retry question</button><button id="next">Practice follow-up →</button></div>
+  <div class="fb-header">
+    <div>
+      <h3 id="title">Coach feedback</h3>
+      <p id="comparison"></p>
+    </div>
+    <div class="score-ring"><strong id="score"></strong><small>SCORE</small></div>
+  </div>
+
+  <div id="metrics"></div>
+
+  <div class="bento-grid">
+    <div class="subcard">
+      <h4>Transcript</h4>
+      <p id="transcript"></p>
+    </div>
+    <div class="subcard">
+      <h4>Clarity</h4>
+      <p id="clarity"></p>
+    </div>
+    <div class="subcard">
+      <h4>Points to add</h4>
+      <ul id="missing"></ul>
+    </div>
+    <div class="subcard">
+      <h4>Filler words</h4>
+      <p id="fillers"></p>
+      <p id="fillerCount" class="mono-note"></p>
+    </div>
+  </div>
+
+  <div class="coach-cards">
+    <article id="improvedBox">
+      <span class="card-tag">BETTER IN ENGLISH</span>
+      <h3>Try saying it this way</h3>
+      <p id="improved"></p>
+      <button id="listen">▶ Listen to answer</button>
+    </article>
+    <article id="translatedBox">
+      <span class="card-tag violet">YOUR LANGUAGE</span>
+      <h3 id="translatedTitle">Same answer in your language</h3>
+      <p id="translated"></p>
+      <button id="listenTranslated">▶ Listen in your language</button>
+    </article>
+  </div>
+
+  <div class="followup-card">
+    <span class="card-tag">NEXT STEP</span>
+    <h4>Follow-up question</h4>
+    <p id="nextText"></p>
+  </div>
+
+  <div class="actions fb-actions">
+    <button id="retry" class="primary">Retry question</button>
+    <button id="next">Practice follow-up →</button>
+  </div>
 </section>
-<footer>SpeakPrep　 /　 Interview practice with Sarvam AI</footer></main>
+
+<footer>
+  <span>SpeakPrep · Built with Sarvam AI (Saaras · Bulbul · Sarvam-105B · Mayura)</span>
+  <small>AI-generated practice feedback — not a hiring decision.</small>
+</footer>
+</main>
 <script src="/motion.js"></script><script src="/static/app.js"></script></body></html>
