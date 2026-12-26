@@ -82,17 +82,18 @@ async function say(id,text,lang='en-IN'){
   try{
     $(id).textContent='Loading…';
     if(demo){
-      if(!window.speechSynthesis)throw Error();
+      if(!window.speechSynthesis)throw Error('Browser voice unavailable.');
       const utter=new SpeechSynthesisUtterance(text);
       utter.lang=lang;
       utter.onend=stopAudio;
       utter.onerror=()=>{stopAudio();notice('Browser voice unavailable. Read the text instead.',true)};
       speechSynthesis.speak(utter);
+      notice('Demo mode · Playing with browser voice.');
     }else{
       const cacheKey=lang+'|'+text;
       if(!cache.has(cacheKey)){
         const result=await request('question',JSON.stringify({text,language_code:lang}));
-        if(!result.audio)throw Error();
+        if(!result.audio)throw Error(result.note||'Voice unavailable.');
         if(cache.size>=6)cache.delete(cache.keys().next().value);
         cache.set(cacheKey,result.audio);
       }
@@ -101,7 +102,7 @@ async function say(id,text,lang='en-IN'){
       await player.play();
     }
     $(id).textContent='■　Stop playback';
-  }catch{stopAudio();notice('Voice unavailable. You can still practice from the text.',true)}
+  }catch(e){stopAudio();notice((e&&e.message?e.message+' ':'')+'You can still practice from the text.',true)}
   finally{lock(false)}
 }
 $('play').onclick=()=>say('play',$('question').textContent,'en-IN');
@@ -226,7 +227,8 @@ function reveal(id){
 function show(d){
   stopAudio();
   $('desk').hidden=true;
-  $('title').textContent=d.mock?'Coach feedback · MOCK (demo)':'Coach feedback';
+  const isMock=Boolean(d.mock||d.feedback_mock);
+  $('title').textContent=d.mock?'Coach feedback · MOCK (demo)':(d.feedback_mock?'Coach feedback · MOCK feedback':'Coach feedback');
   $('score').textContent=d.score+'/10';
   const metrics=['correctness','relevance','structure','completeness'];
   $('metrics').replaceChildren(...metrics.map((key,i)=>{
@@ -236,7 +238,7 @@ function show(d){
   }));
   $('comparison').textContent=demo?'Sample project question only. Your recording was not evaluated.':
     previous?'Last attempt '+previous.score+'/10 → '+d.score+'/10. '+metrics.map(k=>k+' '+previous[k]+' → '+d[k]).join(' · '):'';
-  if(!demo)previous=d;
+  if(!isMock&&!demo)previous=d;
   $('transcript').textContent=d.transcript;
   $('clarity').textContent=d.clarity;
   $('missing').replaceChildren(...(d.missing_points.length?d.missing_points:['No obvious gaps identified.']).map(t=>{
@@ -244,13 +246,17 @@ function show(d){
   }));
   $('fillers').textContent=(d.filler_words||[]).join(', ')||'None identified';
   $('fillerCount').textContent='Filler count: '+(d.filler_count ?? (d.filler_words||[]).length);
-  $('improved').textContent=d.corrected_answer;
+  $('improved').textContent=d.corrected_answer||'';
+  $('improvedBox').hidden=!d.corrected_answer;
+  const showTranslation=Boolean(d.translated_answer)&&d.translated_language!=='en-IN'&&d.translated_answer!==d.corrected_answer;
   $('translatedTitle').textContent='Same answer in '+(d.translated_language_name||langName())+(d.translate_mock?' · MOCK':'');
-  $('translated').textContent=d.translated_answer||'';
-  $('translatedBox').hidden=!d.translated_answer;
+  $('translated').textContent=showTranslation?d.translated_answer:'';
+  $('translatedBox').hidden=!showTranslation;
   $('nextText').textContent=d.next_question;
   $('next').hidden=demo;
   $('retry').textContent=demo?'Back to practice':'Retry question';
+  if(d.note)notice(d.note,true);
+  else if(d.translate_note)notice(d.translate_note);
   reveal('feedback');
 }
 $('submit').onclick=async()=>{
@@ -262,6 +268,7 @@ $('submit').onclick=async()=>{
   finally{lock(false)}
 };
 $('sample').onclick=()=>show({
+  mock:true,
   score:6,correctness:3,relevance:2,structure:1,completeness:0,
   transcript:'Nenu StudyLens build chesanu. Basically PDF upload chesi questions adagachu. FastAPI and RAG use chesanu.',
   clarity:'You named the tools. Start with the problem your project solves.',
@@ -281,6 +288,49 @@ $('topic').onchange=()=>{$('sample').hidden=!demo||$('topic').selectedIndex!==0;
 $('nextQ').onclick=()=>{previous=null;qIndex=(qIndex+1)%topicQs().length;count=qIndex+1;reset(topicQs()[qIndex])};
 $('retry').onclick=()=>reset($('question').textContent);
 $('next').onclick=()=>{previous=null;count++;reset($('nextText').textContent)};
+$('resumeUpload').onclick=()=>$('resumeFile').click();
+$('resumeFile').onchange=e=>{
+  const f=e.target.files[0];
+  $('resumeFileName').textContent=f?f.name:'';
+};
+$('genResume').onclick=async()=>{
+  const text=$('resumeText').value.trim();
+  const file=$('resumeFile').files[0];
+  const role=$('targetRole').value.trim()||'Software / Data Intern';
+  if(!file && text.length<20){
+    $('resumeStatus').textContent='Paste a short resume/project summary or upload a PDF first.';
+    $('resumeStatus').style.color='#ffadad';
+    return;
+  }
+  stopAudio();lock(true);
+  $('resumeStatus').textContent='Analyzing resume and generating tailored questions…';
+  $('resumeStatus').style.color='';
+  const form=new FormData();
+  form.append('role',role);
+  form.append('resume_text',text);
+  form.append('language_code',langCode());
+  if(file)form.append('file',file,file.name);
+  try{
+    const d=await request('resume',form);
+    const key='Resume tailored';
+    bank[key]=d.questions;
+    if(![...$('topic').options].some(o=>o.value===key)){
+      const opt=document.createElement('option');opt.value=key;opt.textContent=key;$('topic').appendChild(opt);
+    }
+    $('topic').value=key;
+    $('sample').hidden=true;
+    previous=null;count=1;qIndex=0;
+    reset(d.questions[0]);
+    $('resumeStatus').textContent=(d.mock?'[MOCK] ':'')+(d.summary||'Tailored questions loaded.');
+    $('resumeStatus').style.color='#baf399';
+    $('resumeSkills').replaceChildren(...(d.skills||[]).map(s=>{
+      const el=document.createElement('span');el.textContent=s;return el;
+    }));
+  }catch(e){
+    $('resumeStatus').textContent=e.message;
+    $('resumeStatus').style.color='#ffadad';
+  }finally{lock(false)}
+};
 lock(true);
 fillLanguages('te-IN');
 request('health').then(d=>{

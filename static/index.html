@@ -7,6 +7,7 @@
 <main>
 <div class="heading"><h1>Practice studio</h1><div class="pickers"><select id="topic" aria-label="Question topic"><option>Project interview</option><option>HR interview</option><option>Python</option><option>Data structures</option></select><select id="language" aria-label="Your language"></select></div></div>
 <details id="byok"><summary>Use your own Sarvam API key (optional)</summary><p>On the public demo link, paste your own Sarvam key to run the real voice loop on your credits. It is kept only in this tab's memory, sent only with your requests, and never stored on the server.</p><input id="byokKey" type="password" autocomplete="off" placeholder="Sarvam API key" aria-label="Your Sarvam API key"></details>
+<details id="resumeBox"><summary>Tailor questions from your resume (optional)</summary><p>Enter your target role and paste a short resume/project summary or upload a text-based PDF (max 5 MB). Never stored on the server.</p><input id="targetRole" type="text" maxlength="120" placeholder="Target role (e.g. Python Developer, Data Analyst)" aria-label="Target role"><textarea id="resumeText" rows="4" maxlength="4000" placeholder="Paste your skills, projects, or resume text here…" aria-label="Resume or project text"></textarea><div class="actions"><button type="button" id="resumeUpload">↥　Upload PDF</button><input id="resumeFile" type="file" accept=".pdf,application/pdf" hidden><span id="resumeFileName"></span><button type="button" class="primary" id="genResume">Generate questions →</button></div><p id="resumeStatus" role="status"></p><div id="resumeSkills"></div></details>
 <section class="hero">
 <canvas id="art" width="800" height="520" aria-hidden="true"></canvas>
 <label id="number">QUESTION 01</label>
@@ -32,7 +33,7 @@
 <h4>Clarity</h4><p id="clarity"></p>
 <h4>Points to add</h4><ul id="missing"></ul>
 <h4>Possible fillers in the transcript</h4><p id="fillers"></p><p id="fillerCount"></p>
-<article><h3>Try saying it this way</h3><p id="improved"></p><button id="listen">▶　Listen to answer</button></article>
+<article id="improvedBox"><h3>Try saying it this way</h3><p id="improved"></p><button id="listen">▶　Listen to answer</button></article>
 <article id="translatedBox"><h3 id="translatedTitle">Same answer in your language</h3><p id="translated"></p><button id="listenTranslated">▶　Listen in your language</button></article>
 <h4>Follow-up question</h4><p id="nextText"></p>
 <div class="actions"><button id="retry" class="primary">Retry question</button><button id="next">Practice follow-up →</button></div>

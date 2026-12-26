@@ -45,7 +45,18 @@ class Tests(unittest.TestCase):
         self.assertTrue(r["mock"])
         self.assertTrue(r["translate_mock"])
         self.assertIn("[MOCK Tamil translation]", r["translated_answer"])
+        self.assertNotIn("[MOCK Tamil translation] [MOCK]", r["translated_answer"])
         self.assertEqual(r["translated_language"], "ta-IN")
+
+    def test_english_mock_answer_marks_translate_mock_true(self):
+        with patch.object(app, "MODE", "mock"):
+            r = self.client.post(
+                "/api/answer",
+                data={"question": "What did you build?", "language_code": "en-IN"},
+                files={"file": ("answer.wav", wav(), "audio/wav")},
+            ).json()
+        self.assertTrue(r["mock"])
+        self.assertTrue(r["translate_mock"])
 
     def test_unknown_language_falls_back_to_telugu(self):
         self.assertEqual(app.clean_language("xx-IN"), "te-IN")
@@ -107,6 +118,44 @@ class Tests(unittest.TestCase):
             r = self.client.post("/api/question", json={"text": "Hello"}).json()
         self.assertTrue(r["mock"])
         self.assertIsNone(r["audio"])
+
+    def test_resume_mock_returns_tailored_questions(self):
+        with patch.object(app, "MODE", "mock"):
+            r = self.client.post(
+                "/api/resume",
+                data={"role": "Python Developer", "resume_text": "Built a FastAPI voice app using Python and SQL."},
+            ).json()
+        self.assertTrue(r["mock"])
+        self.assertEqual(r["target_role"], "Python Developer")
+        self.assertEqual(len(r["questions"]), 3)
+
+    def test_resume_real_path_parses_json(self):
+        llm_out = (
+            '{"summary":"Student with FastAPI and SQL experience.",'
+            '"skills":["Python","FastAPI","SQL"],'
+            '"questions":["Explain your FastAPI project.","How do you handle SQL joins?","Why Python Developer?"]}'
+        )
+        with patch.object(app, "MODE", "env-key"), \
+             patch.object(app, "resume_chat_real", AsyncMock(return_value=llm_out)):
+            r = self.client.post(
+                "/api/resume",
+                data={"role": "Python Developer", "resume_text": "Built a FastAPI app with Python and SQL."},
+            ).json()
+        self.assertFalse(r["mock"])
+        self.assertEqual(r["skills"], ["Python", "FastAPI", "SQL"])
+        self.assertEqual(len(r["questions"]), 3)
+
+    def test_resume_rejects_empty_input(self):
+        r = self.client.post("/api/resume", data={"role": "Intern", "resume_text": ""})
+        self.assertEqual(r.status_code, 400)
+
+    def test_resume_rejects_non_pdf_file(self):
+        r = self.client.post(
+            "/api/resume",
+            data={"role": "Intern"},
+            files={"file": ("resume.txt", b"not a pdf at all, just text", "text/plain")},
+        )
+        self.assertEqual(r.status_code, 400)
 
 
 if __name__ == "__main__":
