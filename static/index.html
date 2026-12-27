@@ -29,6 +29,8 @@
   <div><b>2 · Saaras listens</b><span>Code-mixed speech to text</span></div>
   <div><b>3 · 105B coaches</b><span>Score + corrected answer</span></div>
   <div><b>4 · Mayura translates</b><span>Same answer in your language</span></div>
+  <div><b>5 · Dictate cleans</b><span>Written version, fillers removed</span></div>
+  <div><b>6 · Prism decides</b><span>Readiness with probability</span></div>
 </section>
 <p class="start-here"><strong>Start here:</strong> 1&nbsp;▶ Play question &nbsp;→&nbsp; 2&nbsp;🎙 Record your answer &nbsp;→&nbsp; 3&nbsp;Get coach feedback. <span>API key and resume options below are optional — skip them for your first try.</span></p>
 <ol class="steps" aria-label="Practice steps">
@@ -69,7 +71,7 @@
   </details>
   <details id="resumeBox" class="panel-card">
     <summary><span class="summary-title">📄 Tailor from your resume <span class="opt-pill">optional</span></span></summary>
-    <p>Enter a target role and paste a short summary or upload a text-based PDF (max 5 MB). Never stored on the server.</p>
+    <p>Enter a target role and paste a short summary or upload a PDF (max 5 MB, parsed by Sarvam Document AI). Never stored on the server.</p>
     <input id="targetRole" type="text" maxlength="120" placeholder="Target role (e.g. Python Developer, Data Analyst)" aria-label="Target role">
     <textarea id="resumeText" rows="3" maxlength="4000" placeholder="Paste your skills, projects, or resume text here…" aria-label="Resume or project text"></textarea>
     <div class="actions">
@@ -99,6 +101,11 @@
       <h4 id="transcriptTitle">Transcript</h4>
       <p id="transcriptNote" class="mono-note" hidden></p>
       <p id="transcript"></p>
+    </div>
+    <div class="subcard">
+      <h4 id="dictateTitle">Clean written version · Sarvam Dictate</h4>
+      <p id="dictateText"></p>
+      <p id="prismLine" class="mono-note"></p>
     </div>
     <div class="subcard">
       <h4>Clarity</h4>
@@ -143,7 +150,7 @@
 </section>
 
 <footer>
-  <span>SpeakPrep · Built with Sarvam AI (Saaras · Bulbul · Sarvam-105B · Mayura)</span>
+  <span>SpeakPrep · Built with Sarvam AI (Saaras · Bulbul · Sarvam-105B · Mayura · Dictate · Prism · Document AI)</span>
   <small>AI-generated practice feedback — not a hiring decision.</small>
 </footer>
 </main>

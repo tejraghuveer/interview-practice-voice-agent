@@ -34,7 +34,7 @@ class Tests(unittest.TestCase):
         self.assertTrue(d["byok_supported"])
         for leaked in ("tts_model", "tts_speaker", "stt_model", "chat_model", "translate_model"):
             self.assertNotIn(leaked, d)
-        self.assertEqual(len(d["products"]), 4)
+        self.assertEqual(len(d["products"]), 7)
 
     def test_mock_answer_has_labelled_mock_translation(self):
         with patch.object(app, "MODE", "mock"):
@@ -157,6 +157,28 @@ class Tests(unittest.TestCase):
             files={"file": ("resume.txt", b"not a pdf at all, just text", "text/plain")},
         )
         self.assertEqual(r.status_code, 400)
+
+    def test_health_lists_seven_products(self):
+        r = self.client.get("/api/health").json()
+        self.assertEqual(len(r["products"]), 7)
+        for name in ("Sarvam Dictate", "Sarvam Prism", "Sarvam Document AI (Vision)"):
+            self.assertIn(name, r["products"])
+
+    def test_mock_answer_labels_dictate_and_prism(self):
+        r = self.client.post("/api/answer", data={"question": "Tell me about your project"}).json()
+        self.assertTrue(r["dictate_mock"])
+        self.assertTrue(r["prism_mock"])
+        self.assertIn("[MOCK]", r["dictate_text"])
+
+    def test_prism_real_parses_decision(self):
+        import asyncio
+        fake = {"answers": {"readiness": {"choice": "almost",
+                "probabilities": {"ready": 0.2, "almost": 0.7, "needs_practice": 0.1}}}}
+        with patch.object(app, "route", return_value=("vault-helper", "")), \
+             patch.object(app, "run_helper", AsyncMock(return_value=__import__("json").dumps(fake))):
+            out = asyncio.run(app.prism_real("Q?", "answer", 7))
+        self.assertEqual(out["choice"], "almost")
+        self.assertEqual(out["probability"], 0.7)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,9 @@
 Unified: SpeakPrep UI + real Sarvam wiring. Bulbul asks, Saaras codemix
 understands Telenglish/Hinglish and 9 more Indian languages, Sarvam-105B
 Conversations coaches, Mayura translates the corrected answer into the
-student's language. Routes per request: visitor BYOK header
+student's language, Sarvam Dictate returns a clean written version of the
+answer, Sarvam Prism decides interview readiness with calibrated
+probabilities, and Sarvam Document AI (Vision) parses resume PDFs. Routes per request: visitor BYOK header
 (X-Sarvam-Api-Key, never stored/logged) -> SARVAM_API_KEY env -> Secure
 Vault helper subprocess -> labelled mock/demo. SARVAM_TTS_MODEL override
 (default bulbul:v3/shubh) for private A/B with Sarvam's latest TTS model.
@@ -191,6 +193,117 @@ async def translate_real(text, language_code, byok_key=None):
             r.raise_for_status(); return r.json().get("translated_text", "")
     return json.loads(await run_helper(["translate", text[:1000], lang, "en-IN", TRANSLATE_MODEL, "modern-colloquial"])).get("translated_text", "")
 
+
+PRODUCTS = ["Saaras STT","Bulbul TTS","Sarvam-105B Conversations","Mayura Translate","Sarvam Dictate","Sarvam Prism","Sarvam Document AI (Vision)"]
+DICTATE_LANG = {"od-IN": "or-IN"}  # Dictate uses or-IN for Odia
+
+async def dictate_real(blob, filename, language_code=DEFAULT_LANGUAGE, byok_key=None):
+    """Sarvam Dictate clip API (POST /v2/dictate, <=30s): clean written
+    version of the spoken answer, fillers/false starts removed."""
+    wav = to_wav(blob, filename)
+    mode, key = route(byok_key)
+    lang = DICTATE_LANG.get(clean_language(language_code), clean_language(language_code))
+    if mode in ("env-key", "byok"):
+        async with httpx.AsyncClient(timeout=90) as c:
+            r = await c.post("https://api.sarvam.ai/v2/dictate", headers=headers(key),
+                             files={"file": ("answer.wav", wav, "audio/wav")},
+                             data={"language_code": lang, "mode": "codemix"})
+            r.raise_for_status(); return r.json().get("text", "")
+    fd, path = tempfile.mkstemp(suffix=".wav")
+    try:
+        with os.fdopen(fd, "wb") as f: f.write(wav)
+        return json.loads(await run_helper(["dictate", path, lang])).get("text", "")
+    finally: os.unlink(path)
+
+async def prism_real(q, transcript, score, byok_key=None):
+    """Sarvam Prism Decisions API (POST /v2/systemone): calibrated
+    readiness decision on the answer, no generated text to parse."""
+    payload = {"model": "sarvam-prism",
+               "state": {"question": q, "answer_transcript": transcript, "coach_score_out_of_10": score},
+               "questions": {"readiness": {"type": "choice",
+                   "instructions": "Is this interview answer ready, or does the student need more practice before a real interview?",
+                   "criteria": {"ready": "Answer is clear, relevant and complete enough for a real interview",
+                                "almost": "Answer is mostly there; one more practice retry would polish it",
+                                "needs_practice": "Answer is unclear, off-topic or too incomplete for a real interview"}}}}
+    mode, key = route(byok_key)
+    if mode in ("env-key", "byok"):
+        async with httpx.AsyncClient(timeout=60) as c:
+            r = await c.post("https://api.sarvam.ai/v2/systemone",
+                             headers={**headers(key), "Content-Type": "application/json"}, json=payload)
+            r.raise_for_status(); data = r.json()
+    else:
+        data = json.loads(await run_helper(["prism", json.dumps(payload, ensure_ascii=False)]))
+    ans = (data.get("answers") or {}).get("readiness") or {}
+    choice = ans.get("choice")
+    if choice not in ("ready", "almost", "needs_practice"): raise RuntimeError("no Prism decision returned")
+    prob = float((ans.get("probabilities") or {}).get(choice, 0))
+    return {"choice": choice, "probability": round(prob, 3),
+            "label": {"ready": "Ready for a real interview", "almost": "Almost there — one more retry",
+                      "needs_practice": "Needs more practice"}[choice]}
+
+async def docai_resume_text(blob, filename, byok_key=None):
+    """Sarvam Document AI Parse (Vision): async job -> poll -> results text.
+    Handles scanned/image resumes that plain PDF text extraction misses."""
+    mode, key = route(byok_key)
+    if mode == "vault-helper":
+        fd, path = tempfile.mkstemp(suffix=".pdf")
+        try:
+            with os.fdopen(fd, "wb") as f: f.write(blob)
+            text = json.loads(await run_helper(["docparse", path], timeout=150)).get("text", "")
+        finally: os.unlink(path)
+        if len(text.strip()) < 30: raise RuntimeError("Document AI returned too little text")
+        return text.strip()[:MAX_RESUME_CHARS]
+    async with httpx.AsyncClient(timeout=60) as c:
+        r = await c.post("https://api.sarvam.ai/doc-ai/v1/job/parse", headers=headers(key),
+                         files={"file": (filename or "resume.pdf", blob, "application/pdf")},
+                         data={"language": "en-IN", "output_format": "md", "model": "sarvam-vision-v1"})
+        r.raise_for_status(); job_id = r.json().get("job_id")
+        if not job_id: raise RuntimeError("no Document AI job_id")
+        for _ in range(20):
+            await asyncio.sleep(2)
+            st = await c.get(f"https://api.sarvam.ai/doc-ai/v1/job/{job_id}/status", headers=headers(key))
+            st.raise_for_status(); status = str(st.json().get("status", "")).lower()
+            if status in ("completed", "partially_completed"): break
+            if status in ("failed", "rejected"): raise RuntimeError(f"Document AI job {status}")
+        else: raise RuntimeError("Document AI job timed out")
+        res = await c.get(f"https://api.sarvam.ai/doc-ai/v1/job/{job_id}/results", headers=headers(key))
+        res.raise_for_status(); data = res.json()
+    blocks = []
+    for doc in data.get("documents") or []:
+        for page in doc.get("pages") or []:
+            blocks += page.get("blocks") or []
+    blocks = blocks or data.get("blocks") or data.get("results") or []
+    text = "\n".join(str(b.get("text", "")) for b in blocks if isinstance(b, dict)).strip()
+    if len(text) < 30: text = str(data.get("text") or data.get("markdown") or "").strip()
+    if len(text) < 30: raise RuntimeError("Document AI returned too little text")
+    return text[:MAX_RESUME_CHARS]
+
+async def enrich_answer(result, q, blob, filename, language_code, byok_key=None):
+    """Attach Dictate clean text + Prism readiness; labelled mock on fallback."""
+    mode, _ = route(byok_key)
+    if mode == "mock" or result.get("mock") or blob is None:
+        result["dictate_text"] = "[MOCK] Clean written version of your answer appears here with a Sarvam key (Dictate removes fillers and false starts)."
+        result["dictate_mock"] = True
+        result["prism"] = {"choice": "almost", "probability": 0.0, "label": "[MOCK] Almost there — one more retry"}
+        result["prism_mock"] = True
+        return result
+    async def _dictate():
+        try:
+            text = await dictate_real(blob, filename, language_code, byok_key)
+            if not text.strip(): raise RuntimeError("empty Dictate text")
+            return text, False
+        except Exception as e:
+            return f"[MOCK — real Dictate failed ({e})] " + result.get("transcript", ""), True
+    async def _prism():
+        try:
+            return await prism_real(q, result.get("transcript", ""), result.get("score", 0), byok_key), False
+        except Exception as e:
+            return {"choice": "almost", "probability": 0.0, "label": f"[MOCK — real Prism failed ({e})] Almost there"}, True
+    (dtext, dmock), (prism, pmock) = await asyncio.gather(_dictate(), _prism())
+    result["dictate_text"], result["dictate_mock"] = dtext, dmock
+    result["prism"], result["prism_mock"] = prism, pmock
+    return result
+
 async def add_translation(result, language_code, byok_key=None):
     """Attach translated corrected answer; labelled mock on any fallback."""
     lang = clean_language(language_code)
@@ -241,7 +354,7 @@ def normalise(fb, transcript):
     return out
 
 @app.get("/api/health")
-def health(): return {"status":"ok","mode":MODE,"mock":MOCK,"byok_supported":True,"max_seconds":30,"products":["Saaras STT","Bulbul TTS","Sarvam-105B Conversations","Mayura Translate"],"languages":LANGUAGES,"default_language":DEFAULT_LANGUAGE,"topics":TOPICS}
+def health(): return {"status":"ok","mode":MODE,"mock":MOCK,"byok_supported":True,"max_seconds":30,"products":PRODUCTS,"languages":LANGUAGES,"default_language":DEFAULT_LANGUAGE,"topics":TOPICS}
 
 @app.get("/api/questions")
 def questions(): return {"topics": TOPICS, "questions": QUESTION_BANK}
@@ -257,9 +370,20 @@ async def resume(
     target_role = (role or "Software / Data Intern").strip()[:120]
     lang = clean_language(language_code)
     text = (resume_text or "").strip()[:MAX_RESUME_CHARS]
+    resume_source = "pasted text" if text else None
     if file is not None and (file.filename or "").strip():
         blob = await file.read()
-        pdf_text = extract_resume_text(blob, file.filename)
+        if len(blob) > MAX_RESUME_BYTES:
+            raise HTTPException(status_code=400, detail="Resume PDF must be 5 MB or smaller.")
+        pdf_text, resume_source = None, "PDF text extraction"
+        if route(x_sarvam_api_key)[0] != "mock":
+            try:
+                pdf_text = await docai_resume_text(blob, file.filename, x_sarvam_api_key)
+                resume_source = "Sarvam Document AI (Vision) parse"
+            except Exception:
+                pdf_text = None  # fall back to local extraction below
+        if pdf_text is None:
+            pdf_text = extract_resume_text(blob, file.filename)
         text = (text + "\n\n" + pdf_text).strip()[:MAX_RESUME_CHARS] if text else pdf_text
     if len(text) < 20:
         raise HTTPException(status_code=400, detail="Paste at least a short resume/project summary or upload a text-based PDF.")
@@ -273,6 +397,7 @@ async def resume(
             "summary": f"[MOCK] Parsed {len(text)} chars for {target_role}. Paste your Sarvam key for real tailored questions.",
             "skills": ["Sample skill"],
             "questions": MOCK_RESUME_QUESTIONS,
+            "resume_source": resume_source,
             "note": "Demo/mock mode: sample tailored questions returned. Your resume text is not stored.",
         }
     try:
@@ -291,7 +416,7 @@ async def resume(
             "questions": MOCK_RESUME_QUESTIONS,
             "note": f"Real resume analysis failed ({e}); mock fallback.",
         }
-    return {"mock": False, "mode": mode, "language_code": lang, "target_role": target_role, **out}
+    return {"mock": False, "mode": mode, "language_code": lang, "target_role": target_role, "resume_source": resume_source, **out}
 
 @app.post("/api/question")
 async def question(payload: dict, x_sarvam_api_key: str = Header(None)):
@@ -320,6 +445,7 @@ async def answer(question: str = Form(None), question_text: str = Form(None), la
     upload = file or audio
     if upload is None or mode == "mock":
         result = {"mock": True, "mode": mode, "language_code": lang, "transcript": "[MOCK] Nenu StudyLens build chesanu, basically PDF upload chesi questions adagachu.", "feedback": MOCK_FEEDBACK, **MOCK_FEEDBACK}
+        await enrich_answer(result, q, None, None, lang, x_sarvam_api_key)
         return await add_translation(result, lang, x_sarvam_api_key)
     blob = await upload.read()
     try:
@@ -337,8 +463,10 @@ async def answer(question: str = Form(None), question_text: str = Form(None), la
     except Exception as e:
         fb = {**MOCK_FEEDBACK, "clarity": f"[MOCK feedback] Real feedback failed ({e}) - retry.", "corrected_answer": "", "next_question": q}
         result = {"mock": False, "mode": mode, "language_code": lang, "transcript": transcript, "feedback": fb, "feedback_mock": True, **fb}
+        await enrich_answer(result, q, blob, upload.filename, lang, x_sarvam_api_key)
         return await add_translation(result, lang, x_sarvam_api_key)
     result = {"mock": False, "mode": mode, "language_code": lang, "transcript": transcript, "feedback": fb, **fb}
+    await enrich_answer(result, q, blob, upload.filename, lang, x_sarvam_api_key)
     return await add_translation(result, lang, x_sarvam_api_key)
 
 @app.get("/motion.js")

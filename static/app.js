@@ -256,6 +256,9 @@ function show(d){
   const tn=$('transcriptNote');tn.hidden=!isMock;
   tn.textContent=isMock?'Demo mode shows a fixed example answer so you can preview the feedback layout. Add your own Sarvam API key above for real transcription of your voice.':'';
   $('transcript').textContent=d.transcript;
+  $('dictateTitle').textContent='Clean written version · Sarvam Dictate'+(d.dictate_mock?' · MOCK':'');
+  $('dictateText').textContent=d.dictate_text||'';
+  const pr=d.prism||{};$('prismLine').textContent=pr.label?('Sarvam Prism readiness: '+pr.label+(pr.probability?' ('+Math.round(pr.probability*100)+'% confidence)':'')+(d.prism_mock?' · MOCK':'')):'';
   $('clarity').textContent=d.clarity;
   $('missing').replaceChildren(...(d.missing_points.length?d.missing_points:['No obvious gaps identified.']).map(t=>{
     const li=document.createElement('li');li.textContent=t;return li;
