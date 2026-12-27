@@ -249,9 +249,12 @@ function show(d){
     card.append(top,bar);
     return card;
   }));
-  $('comparison').textContent=demo?'Sample project question only. Your recording was not evaluated.':
+  $('comparison').textContent=demo?'DEMO: this is a fixed sample for the project question. Your recording was not evaluated, and the transcript below is not yours.':
     previous?'Last attempt '+previous.score+'/10 → '+d.score+'/10. '+metrics.map(k=>k+' '+previous[k]+' → '+d[k]).join(' · '):'';
   if(!isMock&&!demo)previous=d;
+  $('transcriptTitle').textContent=isMock?'Transcript · DEMO sample (not your recording)':'Transcript';
+  const tn=$('transcriptNote');tn.hidden=!isMock;
+  tn.textContent=isMock?'Demo mode shows a fixed example answer so you can preview the feedback layout. Add your own Sarvam API key above for real transcription of your voice.':'';
   $('transcript').textContent=d.transcript;
   $('clarity').textContent=d.clarity;
   $('missing').replaceChildren(...(d.missing_points.length?d.missing_points:['No obvious gaps identified.']).map(t=>{
