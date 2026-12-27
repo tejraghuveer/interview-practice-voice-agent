@@ -51,12 +51,6 @@ tailored questions — project deep-dive, technical/skill check, and
 role-fit. The resume is treated as untrusted data, is not stored, and
 mock mode is labelled when no key is present.
 
-## Screenshots
-
-| Question | Coach feedback |
-|---|---|
-| ![SpeakPrep question screen](docs/speakprep-question.png) | ![SpeakPrep feedback screen](docs/speakprep-feedback.png) |
-
 ## Proof points (Day 1–3)
 
 | Day | Shipped | Proof |
