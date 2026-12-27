@@ -115,7 +115,7 @@ Docker Spaces require a paid PRO plan. `Dockerfile`, `Procfile` and
 `render.yaml` remain in the repo for self-hosting (server reads `PORT`
 from the environment).
 
-## Honest status (Day 2, 26 Dec 2026)
+## Honest status (Day 3, 27 Dec 2026)
 
 - ✅ Real API verified end to end: Bulbul question audio (en-IN and te-IN),
   Saaras codemix transcript of Telugu-English speech, 105B scored feedback,
@@ -123,7 +123,7 @@ from the environment).
   Hindi/Odia), all through the running app (`mock: false`,
   `translate_mock: false`).
 - ✅ Language selector (10 Indian languages + English), BYOK header route,
-  deploy files, offline unit tests (7) passing.
+  deploy files, offline unit tests passing.
 - ✅ Public live link on Vercel (demo + BYOK, no owner key exposed) and a
   demo video of the real loop (links at the top).
 - ✅ Real human Telenglish voice test by the builder on 26 Dec: full loop
@@ -131,6 +131,16 @@ from the environment).
   6/10 with corrected answer → Telugu translation → Bulbul listen).
 - ✅ Resume-tailored questions shipped Day 2 (see above), verified live
   after redeploy.
+- ✅ Day 3 stranger test (Checkpoint 3, submitted 27 Dec): a first-time
+  user (a friend) completed the full flow (select interview → play
+  question → mic permission → record answer → feedback) with no
+  explanation. What confused them: optional API-key / resume panels before
+  the main flow, and the demo transcript not matching their answer. Fixed
+  same day (`ec8bf2e`): "Start here: Play → Record" hint, optional panels
+  moved below the main flow, demo transcript labelled as a fixed sample,
+  not their recording. Fix verified live.
+- ✅ Day 3 hardening (`3c36c52`): /api/health no longer exposes exact
+  model IDs publicly.
 - ⏳ Still to do: A/B of Sarvam's latest TTS model vs `bulbul:v3`, final
   submission before 30 Dec 00:00 IST.
 - Known rough edges are being collected as product feedback for Sarvam
