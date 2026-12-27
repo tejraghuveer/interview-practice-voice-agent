@@ -51,7 +51,33 @@ tailored questions — project deep-dive, technical/skill check, and
 role-fit. The resume is treated as untrusted data, is not stored, and
 mock mode is labelled when no key is present.
 
+## Screenshots
+
+| Question | Coach feedback |
+|---|---|
+| ![SpeakPrep question screen](docs/speakprep-question.png) | ![SpeakPrep feedback screen](docs/speakprep-feedback.png) |
+
+## Proof points (Day 1–3)
+
+| Day | Shipped | Proof |
+|---|---|---|
+| 1 · 25 Dec | 4-product loop, 10 languages, BYOK, Vercel live | Real API verified, demo video |
+| 2 · 26 Dec | Resume-tailored questions, UI redesign | Real Telenglish voice test, score 6/10 |
+| 3 · 27 Dec | Stranger test + same-day UX fix, health hardening | Checkpoint 3 submitted, fix live |
+
 ## Architecture
+
+```mermaid
+flowchart LR
+    A[Student picks topic + language] --> B[Bulbul TTS asks question]
+    B --> C[Student answers by voice<br/>Telenglish / Hinglish / code-mix]
+    C --> D[Saaras codemix STT<br/>transcript]
+    D --> E[Sarvam-105B coach<br/>score · clarity · missing points<br/>corrected answer · follow-up]
+    E --> F[Mayura Translate<br/>corrected answer in student language]
+    F --> G[Bulbul TTS listen<br/>English + own language]
+    G --> H[Retry and compare score]
+    H --> C
+```
 
 ```
 Browser (GSAP + Lenis UI, MediaRecorder, 30s timer, language selector)

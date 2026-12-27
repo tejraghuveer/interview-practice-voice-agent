@@ -303,3 +303,8 @@ footer small{font-size:11.5px;color:#7e8598}
 .start-here span{color:var(--muted);font-size:13px}
 .utility-grid{margin-top:18px;opacity:.82}
 .utility-grid .panel-card summary{font-size:13px;color:var(--muted)}
+
+.how{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:18px 0}
+.how div{border:1px solid var(--line,#ddd);border-radius:14px;padding:12px}
+.how b{display:block;font-size:14px}.how span{font-size:13px;opacity:.75}
+@media(max-width:700px){.how{grid-template-columns:repeat(2,1fr)}}
