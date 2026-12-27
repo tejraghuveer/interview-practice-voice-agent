@@ -241,7 +241,7 @@ def normalise(fb, transcript):
     return out
 
 @app.get("/api/health")
-def health(): return {"status":"ok","mode":MODE,"mock":MOCK,"byok_supported":True,"max_seconds":30,"tts_model":TTS_MODEL,"tts_speaker":TTS_SPEAKER,"stt_model":STT_MODEL,"chat_model":CHAT_MODEL,"translate_model":TRANSLATE_MODEL,"products":["Saaras STT","Bulbul TTS","Sarvam-105B Conversations","Mayura Translate"],"languages":LANGUAGES,"default_language":DEFAULT_LANGUAGE,"topics":TOPICS}
+def health(): return {"status":"ok","mode":MODE,"mock":MOCK,"byok_supported":True,"max_seconds":30,"products":["Saaras STT","Bulbul TTS","Sarvam-105B Conversations","Mayura Translate"],"languages":LANGUAGES,"default_language":DEFAULT_LANGUAGE,"topics":TOPICS}
 
 @app.get("/api/questions")
 def questions(): return {"topics": TOPICS, "questions": QUESTION_BANK}

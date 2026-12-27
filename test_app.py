@@ -32,7 +32,8 @@ class Tests(unittest.TestCase):
         self.assertIn("te-IN", d["languages"])
         self.assertIn("od-IN", d["languages"])
         self.assertTrue(d["byok_supported"])
-        self.assertEqual(d["translate_model"], "mayura:v1")
+        for leaked in ("tts_model", "tts_speaker", "stt_model", "chat_model", "translate_model"):
+            self.assertNotIn(leaked, d)
         self.assertEqual(len(d["products"]), 4)
 
     def test_mock_answer_has_labelled_mock_translation(self):
