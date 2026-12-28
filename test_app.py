@@ -34,7 +34,7 @@ class Tests(unittest.TestCase):
         self.assertTrue(d["byok_supported"])
         for leaked in ("tts_model", "tts_speaker", "stt_model", "chat_model", "translate_model"):
             self.assertNotIn(leaked, d)
-        self.assertEqual(len(d["products"]), 7)
+        self.assertEqual(len(d["products"]), 9)
 
     def test_mock_answer_has_labelled_mock_translation(self):
         with patch.object(app, "MODE", "mock"):
@@ -158,17 +158,19 @@ class Tests(unittest.TestCase):
         )
         self.assertEqual(r.status_code, 400)
 
-    def test_health_lists_seven_products(self):
+    def test_health_lists_nine_products(self):
         r = self.client.get("/api/health").json()
-        self.assertEqual(len(r["products"]), 7)
-        for name in ("Sarvam Dictate", "Sarvam Prism", "Sarvam Document AI (Vision)"):
+        self.assertEqual(len(r["products"]), 9)
+        for name in ("Sarvam Dictate", "Sarvam Prism", "Sarvam Document AI (Vision)", "Sarvam Token Factory (Embeddings)", "Sarvam Content Studio (Dubbing)"):
             self.assertIn(name, r["products"])
 
     def test_mock_answer_labels_dictate_and_prism(self):
         r = self.client.post("/api/answer", data={"question": "Tell me about your project"}).json()
         self.assertTrue(r["dictate_mock"])
         self.assertTrue(r["prism_mock"])
+        self.assertTrue(r["token_factory_mock"])
         self.assertIn("[MOCK]", r["dictate_text"])
+        self.assertIn("[MOCK]", r["token_factory"]["label"])
 
     def test_prism_real_parses_decision(self):
         import asyncio
@@ -179,6 +181,23 @@ class Tests(unittest.TestCase):
             out = asyncio.run(app.prism_real("Q?", "answer", 7))
         self.assertEqual(out["choice"], "almost")
         self.assertEqual(out["probability"], 0.7)
+
+    def test_cosine_and_token_factory_parse(self):
+        import asyncio, json as _json
+        self.assertAlmostEqual(app.cosine([1, 0], [1, 0]), 1.0)
+        self.assertAlmostEqual(app.cosine([1, 0], [0, 1]), 0.0)
+        fake = {"data": [{"index": 0, "embedding": [1.0, 0.0]},
+                         {"index": 1, "embedding": [0.6, 0.8]}]}
+        with patch.object(app, "route", return_value=("vault-helper", "")), \
+             patch.object(app, "run_helper", AsyncMock(return_value=_json.dumps(fake))):
+            out = asyncio.run(app.token_factory_real("my answer", "corrected answer"))
+        self.assertEqual(out["percent"], 60)
+
+    def test_dub_mock_is_labelled_no_fake_url(self):
+        r = self.client.post("/api/dub", data={"language_code": "te-IN"}).json()
+        self.assertTrue(r["mock"])
+        self.assertIsNone(r["audio_url"])
+        self.assertIn("[MOCK]", r["note"])
 
 
 if __name__ == "__main__":

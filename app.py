@@ -194,7 +194,7 @@ async def translate_real(text, language_code, byok_key=None):
     return json.loads(await run_helper(["translate", text[:1000], lang, "en-IN", TRANSLATE_MODEL, "modern-colloquial"])).get("translated_text", "")
 
 
-PRODUCTS = ["Saaras STT","Bulbul TTS","Sarvam-105B Conversations","Mayura Translate","Sarvam Dictate","Sarvam Prism","Sarvam Document AI (Vision)"]
+PRODUCTS = ["Saaras STT","Bulbul TTS","Sarvam-105B Conversations","Mayura Translate","Sarvam Dictate","Sarvam Prism","Sarvam Document AI (Vision)","Sarvam Token Factory (Embeddings)","Sarvam Content Studio (Dubbing)"]
 DICTATE_LANG = {"od-IN": "or-IN"}  # Dictate uses or-IN for Odia
 
 async def dictate_real(blob, filename, language_code=DEFAULT_LANGUAGE, byok_key=None):
@@ -278,14 +278,96 @@ async def docai_resume_text(blob, filename, byok_key=None):
     if len(text) < 30: raise RuntimeError("Document AI returned too little text")
     return text[:MAX_RESUME_CHARS]
 
+def cosine(a, b):
+    dot = sum(x * y for x, y in zip(a, b))
+    na = sum(x * x for x in a) ** 0.5
+    nb = sum(y * y for y in b) ** 0.5
+    return dot / (na * nb) if na and nb else 0.0
+
+async def token_factory_real(transcript, corrected, byok_key=None):
+    """Sarvam Token Factory Embeddings API (POST /v2/embeddings,
+    EmbeddingGemma 2): semantic closeness of the student's spoken answer
+    to the coach's corrected answer — concept coverage, not wording."""
+    payload = {"model": "embeddinggemma-2",
+               "input": [transcript[:1000], corrected[:1000]]}
+    mode, key = route(byok_key)
+    if mode in ("env-key", "byok"):
+        async with httpx.AsyncClient(timeout=60) as c:
+            r = await c.post("https://api.sarvam.ai/v2/embeddings",
+                             headers={**headers(key), "Content-Type": "application/json"}, json=payload)
+            r.raise_for_status(); data = r.json()
+    else:
+        data = json.loads(await run_helper(["embeddings", json.dumps(payload, ensure_ascii=False)]))
+    vecs = [d.get("embedding") or [] for d in sorted(data.get("data") or [], key=lambda d: d.get("index", 0))]
+    if len(vecs) != 2 or not vecs[0] or len(vecs[0]) != len(vecs[1]):
+        raise RuntimeError("no Token Factory embeddings returned")
+    sim = max(0.0, min(1.0, cosine(vecs[0], vecs[1])))
+    return {"similarity": round(sim, 3), "percent": round(sim * 100),
+            "label": f"Your answer covers about {round(sim * 100)}% of the corrected answer's meaning"}
+
+async def dub_real(blob, filename, source_language, target_language, byok_key=None):
+    """Sarvam Content Studio Dubbing API (POST /dubbing/jobs): dub the
+    student's own recorded answer into another language in their own
+    voice (voice_cloning), so they hear themselves say it correctly.
+    Only runs when the student taps the dub button (consent). Async job:
+    create -> signed upload (key never sent to storage) -> start -> poll."""
+    wav = to_wav(blob, filename)
+    src = DICTATE_LANG.get(clean_language(source_language), clean_language(source_language))
+    tgt = DICTATE_LANG.get(clean_language(target_language), clean_language(target_language))
+    mode, key = route(byok_key)
+    if mode == "vault-helper":
+        fd, path = tempfile.mkstemp(suffix=".wav")
+        try:
+            with os.fdopen(fd, "wb") as f: f.write(wav)
+            out = json.loads(await run_helper(["dub", path, src, tgt], timeout=300))
+        finally: os.unlink(path)
+        if not out.get("download_url"): raise RuntimeError("no dubbed audio returned")
+        return out["download_url"]
+    async with httpx.AsyncClient(timeout=60) as c:
+        r = await c.post("https://api.sarvam.ai/dubbing/jobs",
+                         headers={**headers(key), "Content-Type": "application/json"},
+                         json={"src_lang": src, "target_langs": [tgt],
+                               "export_options": ["audio"], "voice_cloning": True,
+                               "num_speakers": 1, "job_name": "speakprep-answer.wav"})
+        r.raise_for_status(); d = r.json().get("data") or {}
+        job_id, upload_url = d.get("job_id"), d.get("upload_url")
+        if not job_id or not upload_url: raise RuntimeError("dubbing job creation failed")
+        up = await c.put(upload_url, content=wav,
+                         headers={"x-ms-blob-type": "BlockBlob", "Content-Type": "audio/wav"})
+        up.raise_for_status()
+        st = await c.post(f"https://api.sarvam.ai/dubbing/jobs/{job_id}/start",
+                          headers={**headers(key), "Content-Type": "application/json"}, json={})
+        st.raise_for_status()
+        status = ""
+        for _ in range(24):
+            await asyncio.sleep(5)
+            ls = await c.get(f"https://api.sarvam.ai/dubbing/jobs/{job_id}/live-status", headers=headers(key))
+            ls.raise_for_status()
+            status = str((ls.json().get("data") or {}).get("status", "")).lower()
+            if status in ("completed", "partially_completed", "failed"): break
+        if status not in ("completed", "partially_completed"):
+            raise RuntimeError(f"dubbing job status {status or 'timed out'}")
+        for _ in range(24):
+            es = await c.get(f"https://api.sarvam.ai/dubbing/jobs/{job_id}/export-status", headers=headers(key))
+            es.raise_for_status()
+            exports = (es.json().get("data") or {}).get("exports") or []
+            done = [e for e in exports if e.get("status") == "completed" and e.get("download_url")]
+            if done: return done[0]["download_url"]
+            await asyncio.sleep(5)
+    raise RuntimeError("dubbing export timed out")
+
 async def enrich_answer(result, q, blob, filename, language_code, byok_key=None):
-    """Attach Dictate clean text + Prism readiness; labelled mock on fallback."""
+    """Attach Dictate clean text + Prism readiness + Token Factory
+    concept coverage; labelled mock on fallback."""
     mode, _ = route(byok_key)
     if mode == "mock" or result.get("mock") or blob is None:
         result["dictate_text"] = "[MOCK] Clean written version of your answer appears here with a Sarvam key (Dictate removes fillers and false starts)."
         result["dictate_mock"] = True
         result["prism"] = {"choice": "almost", "probability": 0.0, "label": "[MOCK] Almost there — one more retry"}
         result["prism_mock"] = True
+        result["token_factory"] = {"similarity": 0.0, "percent": 0,
+            "label": "[MOCK] Concept coverage vs the corrected answer appears here with a Sarvam key (Token Factory embeddings)"}
+        result["token_factory_mock"] = True
         return result
     async def _dictate():
         try:
@@ -299,9 +381,18 @@ async def enrich_answer(result, q, blob, filename, language_code, byok_key=None)
             return await prism_real(q, result.get("transcript", ""), result.get("score", 0), byok_key), False
         except Exception as e:
             return {"choice": "almost", "probability": 0.0, "label": f"[MOCK — real Prism failed ({e})] Almost there"}, True
-    (dtext, dmock), (prism, pmock) = await asyncio.gather(_dictate(), _prism())
+    async def _token_factory():
+        try:
+            corrected = re.sub(r"^\[MOCK\]\s*", "", result.get("corrected_answer", ""))
+            if not corrected.strip(): raise RuntimeError("no corrected answer to compare")
+            return await token_factory_real(result.get("transcript", ""), corrected, byok_key), False
+        except Exception as e:
+            return {"similarity": 0.0, "percent": 0,
+                    "label": f"[MOCK — real Token Factory failed ({e})] Concept coverage unavailable"}, True
+    (dtext, dmock), (prism, pmock), (tf, tfmock) = await asyncio.gather(_dictate(), _prism(), _token_factory())
     result["dictate_text"], result["dictate_mock"] = dtext, dmock
     result["prism"], result["prism_mock"] = prism, pmock
+    result["token_factory"], result["token_factory_mock"] = tf, tfmock
     return result
 
 async def add_translation(result, language_code, byok_key=None):
@@ -468,6 +559,35 @@ async def answer(question: str = Form(None), question_text: str = Form(None), la
     result = {"mock": False, "mode": mode, "language_code": lang, "transcript": transcript, "feedback": fb, **fb}
     await enrich_answer(result, q, blob, upload.filename, lang, x_sarvam_api_key)
     return await add_translation(result, lang, x_sarvam_api_key)
+
+@app.post("/api/dub")
+async def dub(language_code: str = Form(DEFAULT_LANGUAGE),
+              target_language_code: str = Form("en-IN"),
+              file: UploadFile = File(None), audio: UploadFile = File(None),
+              x_sarvam_api_key: str = Header(None)):
+    """Content Studio dubbing of the student's own answer, on explicit
+    tap only. Mock mode returns a labelled note, never a fake audio URL."""
+    lang = clean_language(language_code)
+    target = clean_language(target_language_code)
+    if target == lang:
+        target = "hi-IN" if lang == "en-IN" else "en-IN"
+    mode, _ = route(x_sarvam_api_key)
+    upload = file or audio
+    if upload is None or mode == "mock":
+        return {"mock": True, "mode": mode, "audio_url": None,
+                "target_language_code": target,
+                "note": "[MOCK] Add your Sarvam API key to dub your answer into "
+                        f"{LANGUAGES[target]} in your own voice (Content Studio)."}
+    blob = await upload.read()
+    try:
+        url = await dub_real(blob, upload.filename, lang, target, x_sarvam_api_key)
+    except Exception as e:
+        return {"mock": True, "mode": mode, "audio_url": None,
+                "target_language_code": target,
+                "note": f"[MOCK] Real Content Studio dubbing failed ({e}); no dubbed audio."}
+    return {"mock": False, "mode": mode, "audio_url": url,
+            "target_language_code": target,
+            "note": f"Your answer dubbed into {LANGUAGES[target]} in your own voice (Sarvam Content Studio)."}
 
 @app.get("/motion.js")
 def motion():

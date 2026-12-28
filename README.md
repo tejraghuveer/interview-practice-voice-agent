@@ -22,7 +22,7 @@ follow-up question → Mayura translates the corrected answer back into your
 language so you actually understand what to say → listen to it in English
 or in your language, then retry and compare scores.
 
-## Sarvam products used (7)
+## Sarvam products used (9)
 
 | Product | Model | What it does here |
 |---|---|---|
@@ -33,6 +33,8 @@ or in your language, then retry and compare scores.
 | Sarvam Dictate | `POST /v2/dictate`, `mode=codemix` | Clean written version of the spoken answer — fillers and false starts removed, shown next to the raw Saaras transcript |
 | Sarvam Prism | `sarvam-prism`, `POST /v2/systemone` | Calibrated readiness decision (ready / almost / needs practice) with probability, no generated text to parse |
 | Sarvam Document AI (Vision) | `sarvam-vision-v1`, `POST /doc-ai/v1/job/parse` | Parses uploaded resume PDFs (including scanned ones) into text for tailored questions; local PDF extraction is the labelled fallback |
+| Sarvam Token Factory | `embeddinggemma-2`, `POST /v2/embeddings` | Concept coverage: semantic similarity between the student's spoken answer and the coach's corrected answer, so they see how much of the meaning they already covered |
+| Sarvam Content Studio | Dubbing API, `POST /dubbing/jobs` | Optional tap-to-dub: the student's own recorded answer dubbed into English (Hindi if they answered in English) in their own voice, so they hear themselves say it correctly |
 
 TTS model is env-configurable (`SARVAM_TTS_MODEL`) so Sarvam's latest TTS
 model (Beta Tester early access) can be A/B-tested against `bulbul:v3`

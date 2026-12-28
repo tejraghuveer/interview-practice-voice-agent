@@ -259,6 +259,7 @@ function show(d){
   $('dictateTitle').textContent='Clean written version · Sarvam Dictate'+(d.dictate_mock?' · MOCK':'');
   $('dictateText').textContent=d.dictate_text||'';
   const pr=d.prism||{};$('prismLine').textContent=pr.label?('Sarvam Prism readiness: '+pr.label+(pr.probability?' ('+Math.round(pr.probability*100)+'% confidence)':'')+(d.prism_mock?' · MOCK':'')):'';
+  const tf=d.token_factory||{};$('tfLine').textContent=tf.label?('Token Factory concept coverage: '+tf.label+(d.token_factory_mock?' · MOCK':'')):'';
   $('clarity').textContent=d.clarity;
   $('missing').replaceChildren(...(d.missing_points.length?d.missing_points:['No obvious gaps identified.']).map(t=>{
     const li=document.createElement('li');li.textContent=t;return li;
@@ -284,6 +285,21 @@ $('submit').onclick=async()=>{
   form.append('question',$('question').textContent);form.append('language_code',langCode());form.append('file',clip,'answer.wav');
   try{show(await request('answer',form))}
   catch(e){notice(e.message+' Your clip is ready to resend.',true)}
+  finally{lock(false)}
+};
+$('dubBtn').onclick=async()=>{
+  if(!clip){notice('Record your answer first, then dub it.',true);return}
+  lock(true);notice('Dubbing your answer with Sarvam Content Studio… about a minute.');
+  const form=new FormData();
+  form.append('language_code',langCode());
+  form.append('target_language_code',langCode()==='en-IN'?'hi-IN':'en-IN');
+  form.append('file',clip,'answer.wav');
+  try{
+    const d=await request('dub',form);
+    $('dubNote').textContent=d.note||'';
+    if(d.audio_url){const a=$('dubAudio');a.src=d.audio_url;a.hidden=false;a.play().catch(()=>{})}
+    notice(d.note||'Dubbing done.',Boolean(d.mock));
+  }catch(e){notice(e.message,true)}
   finally{lock(false)}
 };
 $('sample').onclick=()=>show({
