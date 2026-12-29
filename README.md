@@ -56,13 +56,15 @@ tailored questions — project deep-dive, technical/skill check, and
 role-fit. The resume is treated as untrusted data, is not stored, and
 mock mode is labelled when no key is present.
 
-## Proof points (Day 1–3)
+## Proof points (Day 1–5)
 
 | Day | Shipped | Proof |
 |---|---|---|
 | 1 · 25 Dec | 4-product loop, 10 languages, BYOK, Vercel live | Real API verified, demo video |
 | 2 · 26 Dec | Resume-tailored questions, UI redesign | Real Telenglish voice test, score 6/10 |
 | 3 · 27 Dec | Stranger test + same-day UX fix, health hardening | Checkpoint 3 submitted, fix live |
+| 4 · 28 Dec | 9 Sarvam products total (added Token Factory concept coverage + Content Studio dubbing), 2-minute judge guide | Real-API verified, 17/17 tests; Checkpoint 4 swap-and-cheer submitted |
+| 5 · 29 Dec | Final-day polish and submission pack | Live app + repo + demo ready for judges |
 
 ## Architecture
 
@@ -166,8 +168,7 @@ from the environment).
   not their recording. Fix verified live.
 - ✅ Day 3 hardening (`3c36c52`): /api/health no longer exposes exact
   model IDs publicly.
-- ⏳ Still to do: A/B of Sarvam's latest TTS model vs `bulbul:v3`, final
-  submission before 30 Dec 00:00 IST.
+- ⏳ Still to do: A/B of Sarvam's latest TTS model vs `bulbul:v3`.
 - Known rough edges are being collected as product feedback for Sarvam
   (webm labelling, occasional malformed feedback JSON, Odia code `od-IN`
   vs `or-IN` inconsistency across APIs).
