@@ -1,11 +1,15 @@
 # SpeakPrep — Interview Practice Voice Agent
 
+**A voice AI that interviews you in Telenglish/Hinglish and coaches your
+answer** — for Indian students who think in their own language but face
+interviews in English. 10 Indian languages, code-mixing welcome.
+
+### ▶ [Try the live demo](https://speakprep-interview-agent.vercel.app/)
+Labelled demo mode, or bring your own Sarvam key for the real loop.
+**[Watch the demo video](https://drive.google.com/file/d/1JlwhPMDz3QogNrXgLWCqKqCrQg3fF4dn/view?usp=drivesdk)**
+
 Sarvam Year-End Hackathon (25–30 Dec 2026), solo build by
 [tejraghuveer](https://github.com/tejraghuveer).
-
-**Live:** https://speakprep-interview-agent.vercel.app/ (labelled demo
-mode + bring your own Sarvam key for the real loop) ·
-**Demo video:** https://drive.google.com/file/d/1JlwhPMDz3QogNrXgLWCqKqCrQg3fF4dn/view?usp=drivesdk
 
 
 **The problem:** many Indian engineering students know their project, but
@@ -172,3 +176,8 @@ from the environment).
 - Known rough edges are being collected as product feedback for Sarvam
   (webm labelling, occasional malformed feedback JSON, Odia code `od-IN`
   vs `or-IN` inconsistency across APIs).
+
+---
+
+If SpeakPrep helps your interview prep, a ⭐ on this repo helps other
+students find it. Feedback and issues are welcome.
